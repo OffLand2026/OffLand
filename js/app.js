@@ -99,7 +99,7 @@ const TRAITS=[
 ];
 const SHOP=[
   /* Vorräte */
-  {id:"sonne",n:"Sonnenschein",cost:120,cat:"vorrat",fx:"Kommt in den Vorrat und wirkt von selbst: Am nächsten Tag über dem Budget kostet es nur halb so viel Glück.",consumable:true},
+  {id:"sonne",n:"Sonnenschein",cost:120,cat:"vorrat",fx:"Wirkt sofort für heute: Liegst du heute über dem Budget, kostet der Tag nur halb so viel Glück.",consumable:true},
   {id:"tee",n:"Kräutertee",cost:60,cat:"vorrat",fx:"Macht einen kranken Bewohner sofort wieder gesund.",consumable:true},
   {id:"klee",n:"Glücksklee",cost:90,cat:"vorrat",fx:"+5 % Inselglück, sofort.",consumable:true},
   /* Nützliches */
@@ -601,6 +601,9 @@ const MOOD_NAMES=["zieht sich zurück","traurig","müde","zufrieden","strahlt"];
 function moodOf(r){if(r&&r.md!=null) return r.md; if(r&&r.lvFull) return 3;   // Umkleide und Szenen: freundlich, nicht vom Inselglück abhängig
   const g=typeof S!=="undefined"&&S?S.glueck:70; return g>=80?4:g>=60?3:g>=40?2:g>=20?1:0}
 function mood(){return S.glueck>=80?["aufblühend","good"]:S.glueck>=40?["zufrieden","ok"]:["unglücklich","bad"]}
+/* Sonnenschein gilt für den Tag, der als Nächstes eingetragen wird */
+const sunOn=()=>!!S.sunDay&&S.sunDay===nextDay();
+const sunMsg=()=>nextDay()>today()?"Sonnenschein wirkt morgen: Der Tag kostet höchstens halb so viel Glück.":"Sonnenschein wirkt heute: Der Tag kostet höchstens halb so viel Glück.";
 function savedTotal(){return S.days.reduce((a,d)=>a+Math.max(0,S.baseline-d.min),0)}
 function nextDay(){return S.lastDay?addDays(S.lastDay,1):today()}
 function canClose(){return S.testmode||nextDay()<=today()}
@@ -1547,9 +1550,10 @@ function closeDay(min,quests,appMin){
     if(owns("glocke")) delta+=2;
   } else {
     delta=-(8+Math.min(12,Math.floor(-diff/15)));
-    if(S.sun>0){S.sun--;delta=Math.round(delta/2);sunny=true}
+    if(S.sunDay===day){delta=Math.round(delta/2);sunny=true}
     if(owns("regenbogen")) delta+=2;
   }
+  if(S.sunDay&&S.sunDay<=day) S.sunDay=null;   // Sonnenschein gilt nur für den Tag, für den er eingesetzt wurde
   if(diff>=0) delta+=3;
   delta-=Math.min(4,monsters.length*2);
   // Schlechten Tag reparieren
@@ -2777,7 +2781,7 @@ function scene(){
   const W=curWorld(), T=W.theme||{}, home=W.id==="heimat", lag=lagune();   // lag: Inselstil „Goldene Lagune“ (Plus)
   const two=has(W.isle2), three=has(W.isle3);
   const lastD=S.days[S.days.length-1];
-  const clouds=S.glueck<40||(lastD&&lastD.min>S.budget&&!lastD.sunny);
+  const clouds=!sunOn()&&(S.glueck<40||(lastD&&lastD.min>S.budget&&!lastD.sunny));
   const nTrees=1+Math.min(3,Math.floor(savedTotal()/600));
   const sk=skyNow(), sea=season(), sleep=sleeping(), ssn=seasonShown();   // ssn: Saison-Insel (Plus)
   const night=sk.k==="nacht"||sleep;
@@ -2844,7 +2848,7 @@ function scene(){
     s+=`<g data-item="${id}" transform="translate(${p[0]} ${p[1]}) scale(${p[2]||.8})">${itemSvg(id)}</g>`});
   drawItems(false);
   if(hereItems().includes("laternen")) s+=`<g transform="translate(${cx+92} 170) scale(.8)">${itemSvg("laternen")}</g>`;
-  if(S.sun>0&&!clouds&&!night) s+=`<g transform="translate(46 54) scale(.9)">${itemSvg("sonne")}</g>`;
+  if(sunOn()&&!night) s+=`<g transform="translate(46 54) scale(.9)">${itemSvg("sonne")}</g>`;
   // Hütte (Licht aus, wenn alle schlafen)
   if(!home) s+=hutSvg(T.hut,cx,night,sleep);
   else s+=`<path d="M${cx+30} 160v-24l20-15 20 15v24z" fill="#F3F1EA"/><path d="M${cx+26} 138l24-18 24 18" fill="none" stroke="#FF9C7A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="${cx+44}" y="144" width="11" height="16" rx="2" fill="#B6A4FF"/><rect x="${cx+57}" y="140" width="8" height="8" rx="1" fill="${sleep?"#3A3D58":night?"#FFD27A":"#9CC8EE"}"/>`;
@@ -3690,7 +3694,7 @@ function viewShop(){
       <div class="shop-pic"><svg width="70" height="56" viewBox="-20 -34 40 38" aria-hidden="true">${itemSvg(it.id)}</svg></div>
       <p style="font-weight:700">${esc(it.n)}${stock?` <span class="small muted">· Vorrat ${stock}</span>`:""}</p>
       <p class="small muted" style="flex:1">${esc(it.fx)}</p>
-      ${own?`<span class="chip good" style="align-self:flex-start">auf der Insel</span>`:`<button class="btn ${can?"":"secondary"}" style="height:44px;font-size:14px" data-buy="${it.id}" ${can?"":"disabled"}>${cost} Punkte</button>`}
+      ${it.id==="sonne"&&sunOn()?`<span class="chip good" style="align-self:flex-start">${nextDay()>today()?"morgen aktiv":"heute aktiv"}</span>`:it.id==="sonne"&&S.sun>0?`<button class="btn" style="height:44px;font-size:14px" data-sunuse>Einsetzen</button>`:own?`<span class="chip good" style="align-self:flex-start">auf der Insel</span>`:`<button class="btn ${can?"":"secondary"}" style="height:44px;font-size:14px" data-buy="${it.id}" ${can?"":"disabled"}>${cost} Punkte</button>`}
     </div>`}).join("")}</div>`}).join("")}
   </div>`;
 }
@@ -4293,11 +4297,12 @@ function bind(){
   document.querySelectorAll("[data-buy]").forEach(btn=>btn.onclick=()=>{
     const it=allItems().find(x=>x.id===btn.dataset.buy), cost=price(it); if(S.points<cost) return;
     S.points-=cost;
-    if(it.consumable){if(it.id==="tee")S.tea++;else if(it.id==="klee")glAdd(5);else S.sun++} else if(!owns(it.id)){ if(!S.items.includes(it.id)) S.items.push(it.id); if(!it.world&&RARE.includes(it)){S.itemW=S.itemW||{};S.itemW[it.id]=curWorldId()} }
-    sfx("buy"); stat("kauf"); log("Gekauft: "+it.n+" für "+cost+" Punkte.","good"); toast(it.n+(it.consumable?" auf Vorrat":" steht jetzt auf deiner Insel"));
+    if(it.consumable){if(it.id==="tee")S.tea++;else if(it.id==="klee")glAdd(5);else S.sunDay=nextDay()} else if(!owns(it.id)){ if(!S.items.includes(it.id)) S.items.push(it.id); if(!it.world&&RARE.includes(it)){S.itemW=S.itemW||{};S.itemW[it.id]=curWorldId()} }
+    sfx("buy"); stat("kauf"); log("Gekauft: "+it.n+" für "+cost+" Punkte.","good"); toast(it.id==="sonne"?sunMsg():it.n+(it.consumable?" auf Vorrat":" steht jetzt auf deiner Insel"));
     if(S.wish&&(!S.wish.type||S.wish.type==="item")&&S.wish.item===it.id) fulfillWish();
     save(); render(); showPending();
   });
+  document.querySelectorAll("[data-sunuse]").forEach(btn=>btn.onclick=()=>{if(S.sun<1||sunOn()) return; S.sun--; S.sunDay=nextDay(); sfx("buy"); toast(sunMsg()); save(); render()});
   document.querySelectorAll("[data-card]").forEach(btn=>btn.onclick=()=>{const c=S.postcards.find(x=>x.id===btn.dataset.card);if(c) sheet(`<p class="label" style="color:var(--lilac)">Aus deinem Album</p>${postcardHtml(c)}<button class="btn" data-ok>Schließen</button>`)});
   document.querySelectorAll("[data-rename]").forEach(btn=>btn.onclick=()=>nameSheet({type:"rename",id:btn.dataset.rename}));
 }
