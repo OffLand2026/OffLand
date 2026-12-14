@@ -13,7 +13,7 @@ img{max-width:100%}
   color-scheme: dark;
 }
 *{box-sizing:border-box}
-html,body{height:100%}
+html,body{height:100%;touch-action:manipulation}
 body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
 .app{max-width:460px;margin:0 auto;padding:16px 16px calc(96px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
 h1,h2,h3{font-family:var(--display);margin:0;letter-spacing:-.4px;text-wrap:balance}
