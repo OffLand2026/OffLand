@@ -3405,7 +3405,7 @@ function whisperSheet(){
   sheet(`<p class="label">Inselgeflüster</p><h2>Was heute erzählt wird</h2><div class="whisper" style="display:flex;flex-direction:column;gap:10px">${whisperRow(null,lucLine())}${whispers().map(w=>whisperRow(w.r,w.t)).join("")}</div><button class="btn" data-ok>Schließen</button>`);
 }
 /* Entwicklermodus: 7-mal auf die Versionszeile in den Einstellungen tippen (lokal immer an) */
-const APP_VERSION="1.96";
+const APP_VERSION="1.97";
 // Entwicklermodus: per Schalter (7× auf „Version“) oder lokal im Browser. Die iPhone-App läuft auch unter
 // „localhost“ (capacitor://localhost), dort zählt nur der Schalter, sonst sähen alle den Entwickler-Bereich.
 function devMode(){try{const C=window.Capacitor, app=!!(C&&C.isNativePlatform&&C.isNativePlatform());
@@ -3895,7 +3895,7 @@ function viewGemeinsam(){
   const GOAL=100*60;
   const jt=JOINT?JOINT.total:0;
   const canSail=has("schiff")||S.testmode;
-  return `<div class="card"><p class="label">Gemeinsames Groẞprojekt</p><p><b>Brücke der Freundschaft</b></p>
+  return `<div class="card"><p class="label">Gemeinsames Großprojekt</p><p><b>Brücke der Freundschaft</b></p>
     <div class="bar"><i style="width:${Math.min(100,jt/GOAL*100)}%;background:var(--amber)"></i></div>
     <p class="small muted">${JOINT?`${hm(jt)} von 100 h, gesammelt von ${JOINT.n} ${JOINT.n===1?"Insel":"Inseln"}. Jede gesparte Minute zählt, ohne Rangliste.`:"Wird geladen …"}</p></div>
   <div class="card"><p class="label">Inseln deiner Freund:innen</p>
@@ -4650,7 +4650,7 @@ function showPending(){
     $("#modalRoot").innerHTML=`<div class="modal"><div class="sheet" role="dialog" aria-modal="true">
       <div class="joker-big" aria-hidden="true">🃏</div>
       <p class="label" style="color:var(--amber)">Deine Serie ist in Gefahr</p><h2>Joker einsetzen?</h2>
-      <p class="muted">Heute warst du über deinem Budget. Damit würde deine Serie von <b style="color:var(--ink)">${ev.streak} Tagen</b> reißen. Mit dem Joker bleibt sie bestehen.</p>
+      <p class="muted">Heute warst du über deinem Budget. Damit würde deine Serie von <b style="color:var(--ink)">${ev.streak===1?"1 Tag":ev.streak+" Tagen"}</b> reißen. Mit dem Joker bleibt sie bestehen.</p>
       <p class="small muted">Du hast einen Joker pro Woche. Setzt du ihn jetzt nicht ein, kannst du ihn bis Sonntag für einen anderen Tag aufheben.</p>
       <button class="btn" id="jkYes">Joker einsetzen</button><button class="btn ghost" id="jkNo">Aufheben</button></div></div>`;
     $("#jkYes").onclick=()=>{stat("joker_ja");S.jokerWk=ev.wk;S.budgetStreak=ev.streak;log("Joker eingesetzt: Deine Serie von "+ev.streak+" Tagen im Budget bleibt bestehen.","info");
@@ -4942,7 +4942,7 @@ function showPending(){
   }
   if(ev.type==="project"){
     const p=projById(ev.id);
-    return sheet(`${scene}<p class="label" style="color:var(--lime)">Groẞprojekt fertig</p><h2>${esc(p.name)} gebaut!</h2><p class="muted">${esc(p.text)}.</p><button class="btn" data-ok>Zur Insel</button>`);
+    return sheet(`${scene}<p class="label" style="color:var(--lime)">Großprojekt fertig</p><h2>${esc(p.name)} gebaut!</h2><p class="muted">${esc(p.text)}.</p><button class="btn" data-ok>Zur Insel</button>`);
   }
   showPending();
 }

@@ -276,6 +276,8 @@
 <script>
   // Ausblenden, sobald die App bereit ist und die Animation durch ist (spätestens nach 6 s bzw. 9 s beim ersten Mal)
   (function(){var t0=Date.now(),el=document.getElementById("splash"),q=location.search,skip=el.querySelector(".sp-skip");
+    // Zurück von Impressum/Datenschutz: kein Intro noch einmal, die App ist sofort da
+    if(/\/(impressum|datenschutz)\//.test(document.referrer||"")){el.remove();return}
     function seen(){try{return localStorage.getItem("offland-intro")==="1"}catch(e){return true}}
     var full=/intro=full/.test(q)||(!/intro=short/.test(q)&&!navigator.webdriver&&!seen());
     var minT=full?6300:3000,maxT=full?9000:6500;
