@@ -2810,6 +2810,7 @@ window.OFFLAND_EN={
 "· du hast": "· you have",
 "· getrennt von": "· separated from",
 "· neu in der Sammlung!": "· new in the collection!",
+"Strandgut · neu in der Sammlung!": "Beach finds · new in the collection!",
 "· neues Motiv!": "· new motif!",
 "· {0} Vorhaben geschafft": "· {0} plans completed",
 "· {0}/{1} Tage": "· {0}/{1} days",
