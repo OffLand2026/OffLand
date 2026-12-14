@@ -21,7 +21,7 @@ test("Kurzbesuch: bis 3 Minuten +2 Punkte, höchstens 5 am Tag, Mr. Bay sagt es 
 test("Nach 5 Minuten fragt Lucifer, ob du nicht gehen willst", async ({ page }) => {
   await newGame(page, "Mia");
   await page.evaluate(() => { T.S.pending = []; document.getElementById("modalRoot").innerHTML = ""; T.lucAsk(); });
-  await expect(page.locator("#lucGo")).toContainText("Du bist jetzt fünf Minuten hier.");
+  await expect(page.locator("#lucGo")).toContainText("Du bist schon fünf Minuten hier.");
   await page.click("#lucMore");
   await expect(page.locator("#lucGo")).toHaveCount(0);
   await page.evaluate(() => T.lucAsk());

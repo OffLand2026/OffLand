@@ -99,7 +99,7 @@ const TRAITS=[
 ];
 const SHOP=[
   /* Vorräte */
-  {id:"sonne",n:"Sonnenschein",cost:120,cat:"vorrat",fx:"Vertreibt einmal die Wolken: Der nächste Tag über dem Budget kostet nur halb so viel Glück.",consumable:true},
+  {id:"sonne",n:"Sonnenschein",cost:120,cat:"vorrat",fx:"Kommt in den Vorrat und wirkt von selbst: Am nächsten Tag über dem Budget kostet es nur halb so viel Glück.",consumable:true},
   {id:"tee",n:"Kräutertee",cost:60,cat:"vorrat",fx:"Macht einen kranken Bewohner sofort wieder gesund.",consumable:true},
   {id:"klee",n:"Glücksklee",cost:90,cat:"vorrat",fx:"+5 % Inselglück, sofort.",consumable:true},
   /* Nützliches */
@@ -1902,7 +1902,7 @@ function figure(r,x,y){
     const hatOn=L.acc.some(a=>HAT_ACC.includes(a));
     const accHead=acc.head?`<g transform="translate(0 -66) scale(6) translate(0 16)">${acc.head}</g>`:"";
     const accBody=acc.body?`<g transform="scale(3) translate(0 -2.2)">${acc.body}</g>`:"";
-    const pat=L.pat&&!kidish?`<g clip-path="url(#bwBody)"><g transform="scale(3 3.1)">${patSvg(L.pat,ch.o.cloth,r.name)}</g></g>`:"";
+    const pat=L.pat&&!kidish?`<g clip-path="url(#bwBody)"><g transform="scale(3 3.1)">${patSvg(L.pat,ch.o.cloth||ch.o.fur||"#7FC57A",r.name)}</g></g>`:"";
     const E=BEW.eyeOf(ch), eyeC=LV_EYES[lookIdx(r).eye%LV_EYES.length];
     const specs=r.retired&&t===4?[E.l,E.r].map(ex=>`<circle cx="${ex}" cy="${E.y}" r="${7.5*E.s}" fill="none" stroke="#3A3D58" stroke-width="2"/>`).join("")+`<path d="M${E.l+7.5*E.s} ${E.y}H${E.r-7.5*E.s}" stroke="#3A3D58" stroke-width="2"/>`:"";
     const inner=BEW.draw(ch,{mood:t===4?md:null,cheer,noItem:kidish||t<=1,noTop:kidish||hatOn,accHead,accBody,pat,blank:t<=2});
@@ -3390,7 +3390,7 @@ function whisperSheet(){
   sheet(`<p class="label">Inselgeflüster</p><h2>Was heute erzählt wird</h2><div class="whisper" style="display:flex;flex-direction:column;gap:10px">${whisperRow(null,lucLine())}${whispers().map(w=>whisperRow(w.r,w.t)).join("")}</div><button class="btn" data-ok>Schließen</button>`);
 }
 /* Entwicklermodus: 7-mal auf die Versionszeile in den Einstellungen tippen (lokal immer an) */
-const APP_VERSION="2.00";
+const APP_VERSION="2.01";
 // Entwicklermodus: per Schalter (7× auf „Version“) oder lokal im Browser. Die iPhone-App läuft auch unter
 // „localhost“ (capacitor://localhost), dort zählt nur der Schalter, sonst sähen alle den Entwickler-Bereich.
 function devMode(){try{const C=window.Capacitor, app=!!(C&&C.isNativePlatform&&C.isNativePlatform());
@@ -3425,7 +3425,7 @@ function resRow(r){
     partner?(r.married?"verheiratet mit ":"Partner:in ")+partner.name:"",
     r.kind==="mensch"&&r.ex&&r.ex.length&&!partner?"getrennt von "+((S.residents.find(x=>x.id===r.ex[r.ex.length-1])||{}).name||""):"",
     r.kind==="mensch"&&partner?(()=>{const st=S.residents.filter(k=>k.status!=="verstorben"&&k.parents&&k.parents.includes(partner.id)&&!k.parents.includes(r.id));return st.length?"Stiefelternteil von "+nameList(st.map(k=>k.name)):""})():"",
-    r.kind==="mensch"?(()=>{const pets=here().filter(p=>p.kind==="tier"&&p.owner===r.id);return pets.length?"Tiere: "+pets.map(p=>p.name).join(", "):""})():"",
+    r.kind==="mensch"?(()=>{const pets=here().filter(p=>p.kind==="tier"&&p.owner===r.id);return pets.length?"Haustiere: "+pets.map(p=>p.name).join(", "):""})():"",
     friend?"befreundet mit "+friend[0].name:"", foe?"zerstritten mit "+foe[0].name:"", parents.length?"Kind von "+parents.map(p=>p.name).join(" & "):"", r.status==="weg"?(r.ret>=5?"möchte zurück, wartet auf einen freien Platz":"Rückkehr "+r.ret+"/5 gute Tage"):""].filter(Boolean).join(" · ");
   const bg=r.kind==="mensch"?"#26233D":SEA.includes(r.art)?"#1F2A3A":"#22301F";
   return `<div class="res" data-q="${esc((r.name+" "+(r.kind==="mensch"?"":r.art)+" "+sub).toLowerCase())}"><div class="avatar" style="background:${bg}"><svg width="40" height="40" viewBox="${figVB(r)}" aria-hidden="true">${figure(r,0,0)}</svg></div>
@@ -3492,17 +3492,17 @@ function viewBewohner(){
   return `
   <div class="hero-card">${strip}</div>
   <div class="scene-chips glass">
-    <div class="cp"><i>Menschen</i><b>${H.filter(r=>r.kind==="mensch").length}</b></div>
-    <div class="cp"><i>Tiere</i><b>${H.filter(r=>r.kind!=="mensch").length}</b></div>
+    <div class="cp"><i>Bewohner</i><b>${H.filter(r=>r.kind==="mensch").length}</b></div>
+    <div class="cp"><i>Haustiere</i><b>${H.filter(r=>r.kind!=="mensch").length}</b></div>
     <div class="cp"><i>Glück</i><b style="color:${glC}">${S.glueck} %</b></div>
   </div>
   ${main}
   ${news.length?`<div class="sec-h"><span>Gerade los</span></div><div class="fy-row">${news.join("")}</div>`:""}
   ${humans.length+animals.length>10?`<input id="resSearch" class="res-search" type="search" placeholder="Bewohner suchen: Name, Tier, Beruf …" aria-label="Bewohner suchen" autocomplete="off">
   <p class="small muted" id="resNone" hidden style="padding:0 4px">Niemand gefunden.</p>`:""}
-  <details class="res-sec" data-fold="m" ${(S.bwFold||{}).m?"":"open"}><summary class="sec-h"><span>Menschen <span class="num muted">${humans.length}</span></span><span class="small muted" style="text-transform:none;letter-spacing:0">${occupied()}/${capacity()} Plätze${humans.length>6?" · Antippen für Details":""}</span></summary>
+  <details class="res-sec" data-fold="m" ${(S.bwFold||{}).m?"":"open"}><summary class="sec-h"><span>Bewohner <span class="num muted">${humans.length}</span></span><span class="small muted" style="text-transform:none;letter-spacing:0">${occupied()}/${capacity()} Plätze${humans.length>6?" · Antippen für Details":""}</span></summary>
   ${humans.length>6?`<div class="ani-grid">${humans.map(resTile).join("")}</div>`:`<div class="card">${humans.map(resRow).join("")||`<p class="muted">Noch niemand.</p>`}</div>`}</details>
-  <details class="res-sec" data-fold="t" ${(S.bwFold||{}).t?"":"open"}><summary class="sec-h"><span>Tiere <span class="num muted">${animals.length}</span></span>${animals.length>6?`<span class="small muted" style="text-transform:none;letter-spacing:0">Antippen für Details</span>`:""}</summary>
+  <details class="res-sec" data-fold="t" ${(S.bwFold||{}).t?"":"open"}><summary class="sec-h"><span>Haustiere <span class="num muted">${animals.length}</span></span>${animals.length>6?`<span class="small muted" style="text-transform:none;letter-spacing:0">Antippen für Details</span>`:""}</summary>
   ${animals.length>6?`<div class="ani-grid">${animals.map(resTile).join("")}</div>`:`<div class="card">${animals.map(resRow).join("")||`<p class="muted">Noch keine Tiere.</p>`}</div>`}</details>
   ${S.tea?`<p class="small muted" style="padding:0 4px">Kräutertee im Vorrat: ${S.tea}. Tippe bei kranken Bewohnern auf die Tasse.</p>`:""}
   ${S.memorials.length?`<div class="card"><p class="label">In Erinnerung</p>${S.memorials.slice().reverse().map(m=>{const r=S.residents.find(x=>x.id===m.rid);const kids=S.residents.filter(k=>k.parents&&k.parents.includes(m.rid));
@@ -3681,7 +3681,7 @@ function traderCard(){
 function viewShop(){
   return `<div class="card"><div class="row between"><h2>Inselladen</h2><span class="chip" style="background:#26233D;color:var(--lilac)">${S.points} Punkte</span></div>
   <p class="small muted">Punkte gibt es für jede Minute unter deinem Budget und für jeden guten Tag. ${jobOn("tischler")?"Dank Tischler:in ist alles 10 % billiger.":""}</p>
-  ${[["vorrat","Vorräte","Wird beim Kauf verbraucht"],["nutzen","Nützliches","Steht auf der Insel und hilft"],["deko","Deko","Macht die Insel schöner"]].map(([cat,title,sub])=>{
+  ${[["vorrat","Vorräte","Für schwierige Tage"],["nutzen","Nützliches","Steht auf der Insel und hilft"],["deko","Deko","Macht die Insel schöner"]].map(([cat,title,sub])=>{
     const list=SHOP.filter(it=>it.cat===cat&&shopHere(it)), have=list.filter(it=>!it.consumable&&owns(it.id)).length;
     return `<div class="shop-head"><p class="label">${title}</p><span class="small muted">${cat==="vorrat"?sub:have+" von "+list.length+" auf der Insel"}</span></div>
     <div class="shop-grid">${list.slice().sort((a,b)=>(!a.consumable&&owns(a.id))-(!b.consumable&&owns(b.id))).map(it=>{
@@ -4824,7 +4824,7 @@ function showPending(){
     return sheet(`<div class="anim">${base(here().slice(0,5).map((r,i)=>`<g class="bob" style="animation-delay:${i*.2}s">${figure(r,196+i*16+(i>1?24:0),136)}</g>`).join("")+hearts(240,84)+confetti(),false)}</div>
       <p class="label" style="color:var(--lime)">Insel-Jubiläum</p><h2>${ev.n} Tage OffLand</h2>
       ${saysHtml("bay",ev.n>=365?"Ein ganzes Jahr! Ich hab eine Rede vorbereitet, aber ich fang lieber gleich an zu weinen.":"Weißt du noch, wie leer es hier am Anfang war? Schau dich mal um.")}
-      <div class="jubi-grid"><div><b class="num">${good}</b><span>Tage im Budget</span></div><div><b class="num">${hm(saved)}</b><span>weniger am Handy</span></div><div><b class="num">${ppl}</b><span>Menschen</span></div><div><b class="num">${ani}</b><span>Tiere</span></div></div>
+      <div class="jubi-grid"><div><b class="num">${good}</b><span>Tage im Budget</span></div><div><b class="num">${hm(saved)}</b><span>weniger am Handy</span></div><div><b class="num">${ppl}</b><span>Bewohner</span></div><div><b class="num">${ani}</b><span>Haustiere</span></div></div>
       <p class="small muted">Als Dankeschön: +${ev.n} Punkte.</p><button class="btn" data-ok>Weiter so</button>`);
   }
   if(ev.type==="comeback"){
@@ -7092,7 +7092,7 @@ function kurzCard(){
   const close=()=>d.remove(); $("#kbOk").onclick=close; setTimeout(close,9000);
   render();
 }
-const LUC_GO=["Du bist jetzt fünf Minuten hier. Die Insel ist nicht weggelaufen. Du schon gleich, oder?","Die Minute ist um. Ich zähl mit. Und ich vergesse nie.","Ich hab schon zwei Nickerchen gemacht, während du hier rumtippst. Geh."];
+const LUC_GO=["Du bist schon fünf Minuten hier. Die Insel läuft dir nicht weg, also leg das Handy ruhig weg.","Die Minute ist um. Ich zähl mit. Und ich vergesse nie.","Ich hab schon zwei Nickerchen gemacht, während du hier rumtippst. Geh."];
 function lucAsk(){
   if(!ACC||!S||!S.setup||document.hidden) return;
   if(S.boat||CALM||$("#modalRoot").innerHTML){lucArm(60000); return}

@@ -148,3 +148,9 @@ test("Mützen und Hüte: ersetzen die eigene Kopfbedeckung der Figur", async ({ 
   expect(res.hat).toEqual([false, false, false, false, false]);
   expect(res.glasses).toBe(true);       // Brille ist keine Kopfbedeckung, der Hut bleibt
 });
+
+test("Figuren ohne Kleidung (Nimbus, Okto) vertragen ein Muster", async ({ page }) => {
+  await newGame(page);
+  const ok = await page.evaluate(() => ["Nimbus", "Okto"].every(n => T.figure({ id: "x" + n, kind: "mensch", art: "Mensch", name: n, ch: n, status: "da", born: 0, home: true, look: { pat: 2 } }, 0, 0).length > 0));
+  expect(ok).toBe(true);
+});
