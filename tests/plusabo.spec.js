@@ -54,7 +54,7 @@ test("Plus-Looks und Goldene Lagune sind ohne Plus gesperrt, mit Plus nutzbar", 
   await page.click("#nameOk");
   expect(await page.evaluate(id => T.S.residents.find(x => x.id === id).look.acc, id)).toContain(8);
   // Tier: goldenes Fell
-  const tid = await page.evaluate(() => { document.getElementById("modalRoot").innerHTML = ""; const r = T.S.residents.find(x => x.kind === "tier"); T.nameSheet({ type: "rename", id: r.id }); return r.id; });
+  const tid = await page.evaluate(() => { document.getElementById("modalRoot").innerHTML = ""; let r = T.S.residents.find(x => x.kind === "tier"); if (!r) { r = { id: "pet1", name: "Fips", kind: "tier", art: "Hund", status: "da", ret: 0, born: 0, owner: T.S.residents[0].id }; T.S.residents.push(r); } T.nameSheet({ type: "rename", id: r.id }); return r.id; });
   await page.click('#lookEd [data-pane="fell"]');
   await page.click('#lookEd [data-look="fur"][data-v="99"]');
   await page.click("#nameOk");

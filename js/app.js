@@ -91,7 +91,7 @@ const JOBS=[
   {id:"gaertner",n:"Gärtner:in",fx:"Blumenbeete bringen doppelt Glück"},
   {id:"lehrer",n:"Lehrer:in",fx:"Kinder werden schneller erwachsen"},
   {id:"koch",n:"Koch / Köchin",fx:"Streit legt sich leichter"},
-  {id:"waerter",n:"Leuchtturmwärter:in",fx:"Lockt Delfine und Wale an",need:"leuchtturm"}
+  {id:"waerter",n:"Leuchtturmwärter:in",fx:"+5 Punkte pro Tag",need:"leuchtturm"}
 ];
 const TRAITS=[
   {id:"gesellig",n:"gesellig"},{id:"stur",n:"stur",hot:1},{id:"ehrgeizig",n:"ehrgeizig",hot:1},
@@ -114,7 +114,7 @@ const SHOP=[
   {id:"bienen",n:"Bienenstock",cost:260,cat:"nutzen",fx:"Zusammen mit dem Blumenbeet +1 % Glück mehr an guten Tagen."},
   {id:"brunnen",n:"Brunnen",cost:300,cat:"nutzen",fx:"Wer wegziehen will, wartet 1 Tag länger."},
   {id:"feuer",n:"Lagerfeuer",cost:350,cat:"nutzen",fx:"Weniger Streit auf der Insel."},
-  {id:"stall",n:"Tierstall",cost:400,cat:"nutzen",fx:"+3 Plätze für neue Bewohner."},
+  {id:"stall",n:"Gästehaus",cost:400,cat:"nutzen",fx:"+3 Plätze für neue Bewohner."},
   {id:"spielplatz",n:"Spielplatz",cost:450,cat:"nutzen",fx:"Familien bekommen öfter Nachwuchs."},
   {id:"sternwarte",n:"Sternwarte",cost:480,cat:"nutzen",fx:"Polarlichter bleiben einen Tag länger."},
   /* Deko */
@@ -471,20 +471,17 @@ const featIcon=(f,size)=>`<span style="width:${size}px;height:${size}px;border-r
 
 function newGame(){
   const used=[];
-  const h1=freeName(HUMAN_NAMES,used);used.push(h1);
-  const h2=freeName(HUMAN_NAMES,used);used.push(h2);
-  const a1=freeName(ANIMAL_NAMES,used);used.push(a1);
-  const a2=freeName(ANIMAL_NAMES,used);
-  const p1=uid(),p2=uid(),z1=uid(),z2=uid();
+  const cs=window.OFFLAND_BEW.ALL.filter(f=>f.r===0).sort(()=>Math.random()-.5);
+  const h1=cs[0].n;used.push(h1);
+  const h2=cs[1].n;used.push(h2);
+  const p1=uid(),p2=uid();
   return {
     v:1, setup:false, budget:180, baseline:240,
     glueck:60, happyStreak:0, unhappyStreak:0, dayCount:0,
     lastDay:null, material:0, projectIdx:0, built:[],
     residents:[
-      {id:p1,name:h1,kind:"mensch",art:"Mensch",pair:p2,status:"da",ret:0,born:0,phone:true,lv:1},
-      {id:p2,name:h2,kind:"mensch",art:"Mensch",pair:p1,status:"da",ret:0,born:0,phone:true,lv:1},
-      {id:z1,name:a1,kind:"tier",art:"Ziege",pair:z2,status:"da",ret:0,born:0},
-      {id:z2,name:a2,kind:"tier",art:"Ziege",pair:z1,status:"da",ret:0,born:0}
+      {id:p1,name:h1,ch:h1,kind:"mensch",art:"Mensch",pair:p2,status:"da",ret:0,born:0,phone:true,lv:1},
+      {id:p2,name:h2,ch:h2,kind:"mensch",art:"Mensch",pair:p1,status:"da",ret:0,born:0,phone:true,lv:1}
     ],
     warn:null, pending:[], days:[], feed:[], postcards:[], testmode:false,
     points:0, items:[], sun:0, rel:{}, conflict:null, arrC:0, birthC:0, allFeatures:false, chapter:0
@@ -494,6 +491,11 @@ function migrate(st){
   // Verwandlung Smombie → Mensch: alte Spielstände bekommen eine Stufe passend zum Inselglück
   // Erst Smombie, dann Gefühle: wer nicht am Handy hängt, ist angekommen und zeigt ab jetzt Gesichter statt Schatten
   (st.residents||[]).forEach(r=>{if(r.kind==="mensch"&&r.home==null){if(r.phone)r.lv=0;else{r.home=true;r.lv=4}}});
+  // Aus jedem bisherigen Menschen wird eine Figur aus dem Figurenkonzept (Kinder sehen aus wie ein Elternteil)
+  {const B=window.OFFLAND_BEW, M=(st.residents||[]).filter(r=>r.kind==="mensch"), taken=new Set(M.filter(r=>r.ch).map(r=>r.ch));
+   const order=B.ALL.slice().sort((a,b)=>a.r-b.r||hsh(a.n)-hsh(b.n));
+   M.filter(r=>!r.ch&&!r.parents).forEach(r=>{const c=order.find(f=>!taken.has(f.n))||order[hsh(r.id)%10]; taken.add(c.n); r.ch=c.n; r.name=c.n});
+   M.filter(r=>!r.ch&&r.parents).forEach(r=>{const p=M.find(x=>r.parents.includes(x.id)&&x.ch); r.ch=p?p.ch:order[hsh(r.id)%10].n})}
   if(!st.postcards)st.postcards=[];
   if(st.pending)st.pending=st.pending.filter(e=>e.type!=="standup"); delete st.standup; delete st.lucHumor; delete st.lucSound;   // Lucifers Witz des Tages gibt es nicht mehr
   if(st.points==null)st.points=0; if(!st.items)st.items=[]; if(!st.sun)st.sun=0;
@@ -508,6 +510,14 @@ function migrate(st){
     const ad=st.residents.filter(r=>r.kind==="mensch"&&r.status==="da"&&(r.job||!r.parents));
     st.residents.forEach(r=>{if(r.kind==="tier"&&!SEA.includes(r.art)&&!r.owner&&ad.length){const m=r.pair&&st.residents.find(x=>x.id===r.pair);r.owner=(m&&m.owner)||ad[hsh(r.id)%ad.length].id}});
     st.ownersSet=true;
+  }
+  if(!st.petsOnly){                                                       // Tiere gibt es nur noch als Haustiere der Figuren
+    const ad=st.residents.filter(r=>r.kind==="mensch"&&r.status==="da"&&(r.job||!r.parents));
+    st.residents=st.residents.filter(r=>r.kind!=="tier"||r.status!=="da"||PETS.includes(r.art));
+    const ids=new Set(st.residents.map(r=>r.id));
+    st.residents.forEach(r=>{if(r.pair&&!ids.has(r.pair)) r.pair=null;
+      if(r.kind==="tier"&&r.status==="da"&&(!r.owner||!ad.some(a=>a.id===r.owner))&&ad.length) r.owner=ad[hsh(r.id)%ad.length].id});
+    st.guests=[]; st.pending=(st.pending||[]).filter(e=>e.type!=="guest"&&(!e.id||ids.has(e.id))); st.petsOnly=true;
   }
   st.residents.forEach(r=>{if(r.born==null)r.born=0; if(r.kind==="mensch"){if(!r.trait)r.trait=pick(TRAITS).id; if(!r.job&&!r.parents)r.job=pickJob()}});
   S=prevS; return st;
@@ -598,58 +608,35 @@ function canClose(){return S.testmode||nextDay()<=today()}
 /* ---------- Ereignisse ---------- */
 function log(text,kind){S.feed.unshift({day:S.lastDay,text,kind:kind||"info"});S.feed=S.feed.slice(0,80)}
 
+/* Neu auf der Insel sind nur noch die Figuren. Tiere gibt es nur als Haustier einer Figur:
+   höchstens eins pro Figur und eins pro zwei Erwachsene, sie wohnen im Haus und brauchen keinen Inselplatz */
 function arrival(){
   const full=occupied()>=capacity();
-  // Insel voll und eine noch nie gesehene Art kann nicht einziehen: sie kommt zu Besuch und zählt für die Sammlung,
-  // sonst bliebe die Sammlung für immer unvollständig
-  if(full){
-    const seen=new Set(S.residents.filter(x=>x.kind==="tier").map(x=>x.art).concat(S.seenArts||[]));
-    const blocked=LAND.concat(worldAnimals()).concat(has("leuchtturm")?SEA:[]).filter(a=>!seen.has(a)&&!PETS.includes(a));
-    if(blocked.length){const art=pick(blocked); (S.seenArts=S.seenArts||[]).push(art);
-      log(artikel(art,true)+" "+art+" war zu Besuch. Für ein Zuhause war kein Platz, aber in der Sammlung ist die Art jetzt dabei.","good");
-      chron([],artikel(art,true)+" "+art+" hat die Insel besucht.");
-      S.guests=(S.guests||[]).concat({id:uid(),art,until:S.dayCount+2}).slice(-2); S.pending.push({type:"guest",art}); return}
-  }
-  if(full&&!petRoom()) {log("Jemand wollte einziehen, aber es ist kein Platz frei. Ein Großprojekt schafft neuen Platz.","info");return}
-  const humans=here().filter(r=>r.kind==="mensch").length, animals=here().length-humans;
-  const isHuman=!full&&humans<=animals;
+  const petless=adults().filter(a=>!here().some(p=>isPet(p)&&p.owner===a.id));
+  const petOk=petRoom()&&petless.length>0;
+  if(full&&!petOk){log("Jemand wollte einziehen, aber es ist kein Platz frei. Ein Großprojekt schafft neuen Platz.","info");return}
+  const isHuman=!full&&(!petOk||Math.random()<.7);
   const used=S.residents.map(r=>r.name);
   if(isHuman){
     const single=here().find(r=>r.kind==="mensch"&&!r.pair);
-    const r={id:uid(),name:freeName(HUMAN_NAMES,used),kind:"mensch",art:"Mensch",pair:null,status:"da",ret:0,born:S.dayCount,job:pickJob(),trait:pick(TRAITS).id,phone:true,lv:0};   // alle bringen das Handy vom Festland mit: drei gute Tage, dann sind sie angekommen
+    const c=pickChar();
+    const r={id:uid(),name:c.n,ch:c.n,kind:"mensch",art:"Mensch",pair:null,status:"da",ret:0,born:S.dayCount,job:pickJob(),trait:pick(TRAITS).id,phone:true,lv:0};   // alle bringen das Handy vom Festland mit: drei gute Tage, dann sind sie angekommen
     if(single&&Math.random()<.5){r.pair=single.id;single.pair=r.id;r.pairSince=single.pairSince=S.dayCount}
     else{const pal=adults().filter(x=>x.id!==r.id); if(pal.length) addRel(r.id,pick(pal).id,25)}
     S.residents.push(r); S.pending.push({type:"arrival",id:r.id,partner:single?single.id:null});
   } else {
-    let pool=LAND.concat(worldAnimals()).concat(has("leuchtturm")?SEA:[]).concat(jobOn("waerter")?SEA:[]);
-    if(full) pool=pool.filter(a=>PETS.includes(a));                 // Insel voll: nur ein Haustier kann noch bei jemandem einziehen
-    else if(!petRoom()) pool=pool.filter(a=>!PETS.includes(a));
-    const present=new Set(here().map(x=>x.art));
-    const fresh=pool.filter(a=>!present.has(a));
-    // Arten, die noch nie auf der Insel waren, kommen zuerst: so wird die Sammlung auch wirklich voll
-    const seenArt=new Set(S.residents.filter(x=>x.kind==="tier").map(x=>x.art).concat(S.seenArts||[])), unseen=pool.filter(a=>!seenArt.has(a));
-    const art=pick(unseen.length?unseen:fresh.length?fresh:pool);
-    const mate=here().find(x=>x.kind==="tier"&&x.art===art&&!x.pair);
-    const r={id:uid(),name:freeName(ANIMAL_NAMES,used),kind:"tier",art,pair:null,status:"da",ret:0,born:S.dayCount};
-    if(!SEA.includes(art)&&adults().length) r.owner=(mate&&mate.owner)||pick(adults()).id;
-    S.residents.push(r);
-    if(mate){r.pair=mate.id;mate.pair=r.id; S.pending.push({type:"arrival",id:r.id,partner:mate.id})}
-    else if(PETS.includes(art)?petRoom():occupied()<capacity()){
-      used.push(r.name);
-      const r2={id:uid(),name:freeName(ANIMAL_NAMES,used),kind:"tier",art,pair:r.id,status:"da",ret:0,born:S.dayCount,owner:r.owner};
-      r.pair=r2.id; S.residents.push(r2);
-      S.pending.push({type:"arrival",id:r.id,partner:null},{type:"arrival",id:r2.id,partner:r.id});
-    } else S.pending.push({type:"arrival",id:r.id,partner:null});
+    const o=pick(petless), r={id:uid(),name:freeName(ANIMAL_NAMES,used),kind:"tier",art:pick(PETS),pair:null,status:"da",ret:0,born:S.dayCount,owner:o.id};
+    S.residents.push(r); S.pending.push({type:"arrival",id:r.id,partner:null});
   }
 }
 function birth(){
   // Tiere bekommen nur Nachwuchs, solange es höchstens 4 ihrer Art gibt: sonst füllen Ziegen und Hühner alle Plätze und neue Arten kommen nie
-  const pairs=here().filter(r=>r.pair&&S.residents.find(x=>x.id===r.pair&&x.status==="da")&&(r.kind==="mensch"||here().filter(x=>x.art===r.art).length<4)&&(isPet(r)?petRoom():occupied()<capacity()));
+  const pairs=here().filter(r=>r.kind==="mensch"&&r.pair&&S.residents.find(x=>x.id===r.pair&&x.status==="da")&&occupied()<capacity());   // nur die Figuren bekommen Nachwuchs
   if(!pairs.length) return false;
   const a=pick(pairs), b=S.residents.find(x=>x.id===a.pair);
   const used=S.residents.map(r=>r.name);
   const kid={id:uid(),name:freeName(a.kind==="mensch"?HUMAN_NAMES:ANIMAL_NAMES,used),kind:a.kind,art:a.art,pair:null,parents:[a.id,b.id],status:"da",ret:0,born:S.dayCount,lv:4};   // Inselkinder kennen kein Handy
-  if(kid.kind==="mensch") kid.trait=pick(TRAITS).id;
+  if(kid.kind==="mensch"){kid.trait=pick(TRAITS).id; kid.ch=charOf(pick([a,b])).n}
   S.residents.push(kid); S.pending.push({type:"birth",id:kid.id,parents:[a.id,b.id]});
   return true;
 }
@@ -1462,7 +1449,7 @@ function linesFor(r){
     gaertner:owns("blumen")?"Die Blumen blühen wie verrückt!":"Ein Blumenbeet wäre so schön …",
     lehrer:"Die Kinder fragen, warum Erwachsene so oft aufs Handy schauen.",
     koch:"Heute gibt es Fischsuppe. Kommst du ohne Handy zum Essen?",
-    waerter:has("leuchtturm")?"Heute Nacht hab ich Delfine im Lichtkegel gesehen!":"Ohne Leuchtturm bin ich hier ziemlich arbeitslos."
+    waerter:has("leuchtturm")?"Heute Nacht hab ich ein Boot heimgeleuchtet!":"Ohne Leuchtturm bin ich hier ziemlich arbeitslos."
   };
   L.push(J[r.job]||"Schöner Tag heute.");
   if(S.glueck>=80) L.push("Was für eine Zeit! Alle sind so gut drauf.");
@@ -1576,7 +1563,7 @@ function closeDay(min,quests,appMin){
   S.material+=saved;
   // Punkte: jede Minute unter Budget, Berufe
   let pts=Math.round(Math.max(0,Math.min(240,diff))/3);
-  if(diff>=0){ pts+=10; if(owns("haengematte")) pts+=5; if(jobOn("fischer")&&!monsters.length) pts+=5; if(jobOn("baecker")) pts+=5; if(owns("garten")) pts+=5; if(has("beachclub")) pts+=10; if(has("t_mango")) pts+=10; if(has("a_schlitten")) pts+=5; }
+  if(diff>=0){ pts+=10; if(owns("haengematte")) pts+=5; if(jobOn("fischer")&&!monsters.length) pts+=5; if(jobOn("baecker")) pts+=5; if(jobOn("waerter")) pts+=5; if(owns("garten")) pts+=5; if(has("beachclub")) pts+=10; if(has("t_mango")) pts+=10; if(has("a_schlitten")) pts+=5; }
   pts+=here().filter(r=>r.wishDone||(r.happyUntil||0)>S.dayCount).length*3;
   // Gute-Nacht-Ritual vom Vorabend
   const dreamt=!!(S.night&&S.night.after===prevLast&&prevLast);
@@ -1888,6 +1875,19 @@ function stage(r){
   return "erw";
 }
 const tierScale=r=>(r.parents?0.7:1)*(r.art==="Wal"?1.6:["Elch","Kamel","Eisbär"].includes(r.art)?1.1:1);   // große Tiere werden größer gezeichnet
+/* Inselbewohner: jede Figur aus dem Figurenkonzept zieht höchstens einmal ein, seltene seltener */
+const BEW=window.OFFLAND_BEW, BEW_K=.24;
+const BEW_COMMON=BEW.ALL.filter(f=>f.r===0);
+function charOf(r){return (r&&r.ch&&BEW.byName(r.ch))||BEW_COMMON[hsh((r&&(r.id||r.name))||"x")%BEW_COMMON.length]}
+function pickChar(taken){
+  const own=taken||new Set(S.residents.filter(x=>x.kind==="mensch"&&!x.parents&&x.ch).map(x=>x.ch));
+  let pool=BEW.ALL.filter(f=>!own.has(f.n));
+  if(!pool.length){const now=new Set(here().map(x=>x.ch));pool=BEW.ALL.filter(f=>!now.has(f.n)&&f.r<3)}
+  if(!pool.length) pool=BEW_COMMON;
+  const w=pool.map(f=>BEW.WEIGHT[f.r]); let v=Math.random()*w.reduce((a,b)=>a+b,0);
+  for(let i=0;i<pool.length;i++){v-=w[i]; if(v<=0) return pool[i]}
+  return pool[0];
+}
 function figure(r,x,y){
   if(r.kind==="mensch"){
     const L=looks(r), st=stage(r), kid=st==="baby"?0.6:st==="kind"?0.74:1;
@@ -1895,63 +1895,22 @@ function figure(r,x,y){
     // Mit Mütze, Kappe oder Hut: keine Haare über der Krempe (Locken, Dutt, Iro, Männerdutt lappen sonst heraus)
     const hat=L.acc.some(a=>HAT_ACC.includes(a)), hatY=hat?Math.min(...L.acc.filter(a=>HAT_CLIP[a]!=null).map(a=>HAT_CLIP[a])):0, hid="hatclip"+String(-hatY).replace(".","_"), hcl=hat?`<clipPath id="${hid}"><rect x="-20" y="${hatY}" width="40" height="40"/></clipPath>`:"";
     const hair=hat?{back:hcl+(hair0.back?`<g clip-path="url(#${hid})">${hair0.back}</g>`:""),front:hair0.front?`<g clip-path="url(#${hid})">${hair0.front}</g>`:""}:hair0;
-    if(r.sick) return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (krank: ${esc(r.sick.kind)})</title><rect x="-9" y="-6" width="18" height="6" rx="2" fill="#8A5A3B"/><rect x="-8" y="-9" width="16" height="5" rx="2" fill="#9CC8EE"/><circle cx="-6" cy="-10" r="4" fill="${L.skin}"/><path d="M-9.6 -11a4 4 0 0 1 6.6-2.6" stroke="${L.hair}" stroke-width="2" fill="none"/><path d="M-7.4 -10.4h1.2M-5 -10.4h1.2" stroke="#14151F" stroke-width=".6"/><circle cx="-8" cy="-9" r="1" fill="#E5484D" opacity=".7"/><text x="2" y="-12" font-size="6" fill="#F3F1EA" font-family="Manrope, sans-serif">z</text></g>`;
-    const t=lvOf(r), md=moodOf(r), sad=md<=1;
-    if(st==="baby") return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (Baby)</title>
-      <ellipse cx="0" cy="-5" rx="5.6" ry="5.4" fill="${L.shirt}"/><path d="M-3.4 -1v1.4M3.4 -1v1.4" stroke="${L.skin}" stroke-width="2.4" stroke-linecap="round"/>
-      <circle cx="0" cy="-14" r="5.4" fill="${L.skin}"/><path d="M-1 -19.2q1-2.4 2.6-1.6q-1.6.2-1.4 1.8" stroke="${L.hair}" stroke-width="1" fill="none" stroke-linecap="round"/>
-      <circle cx="-1.9" cy="-14" r=".75" fill="#14151F"/><circle cx="1.9" cy="-14" r=".75" fill="#14151F"/><circle cx="-3.4" cy="-12.4" r="1.1" fill="#FF9C7A" opacity=".4"/><circle cx="3.4" cy="-12.4" r="1.1" fill="#FF9C7A" opacity=".4"/>
-      <circle cx="0" cy="-11.4" r="1.4" fill="#9CC8EE"/><circle cx="0" cy="-11.4" r=".6" fill="#F3F1EA"/></g>`;
-    const mouth=t<=2?`<path d="M-1.2 -13.1h2.4" stroke="#5A3A2A" stroke-width=".65" stroke-linecap="round"/>`:sad?`<path d="M-1.4 -12.6q1.4-1 2.8 0" stroke="#5A3A2A" stroke-width=".7" fill="none" stroke-linecap="round"/>`:`<path d="M-1.6 -13.3q1.6 1.3 3.2 0" stroke="#5A3A2A" stroke-width=".7" fill="none" stroke-linecap="round"/>`;
-    if(st!=="kind"){
-      // Erwachsene im Stil "Schattenwesen × aufrichtender Zombie": Glockenkörper, kurze Beine, großer Kopf.
-      // Je weiter weg vom Menschsein, desto gebückter, dunkler und schattiger.
-      const alt=st==="alt", sd=shadeC(L.shirt,.82), brow=shadeC(alt?"#8A8780":L.hair,.7);
-      const tilt=[7,4,2,0,0][t], lean=t<4?[18,11,5,1][t]:md===0?7:md===1?3:0, drop=t<4?[3,2,1,0][t]:md===0?1:0;
-      const cheer=t===4&&(r.cheer||(typeof S!=="undefined"&&S&&S.glueck>=100&&!r.lvFull));   // Arme hoch nur bei 100 % Inselglück
-      const hd=`translate(${(lean*.16).toFixed(2)} ${drop}) rotate(${lean} 0 -13) translate(0 -20) scale(1.24) translate(0 16)`;
-      const body=`M-6.4 0q0-13 6.4-13.4q6.4.4 6.4 13.4z`;
-      const arms=t===0?`<path d="M-5.4 -10q-1.6 3.4 2.6 4.6M5.4 -10q1.6 3.4-2.6 4.6" stroke="${sd}" stroke-width="2.2" fill="none" stroke-linecap="round"/><g transform="translate(0 -6.4) rotate(12)"><rect x="-2" y="-2.8" width="4" height="5.6" rx=".8" fill="#232637"/></g>`
-        :cheer?`<path d="M-5.6 -10l-4.4-6M5.6 -10l4.4-6" stroke="${sd}" stroke-width="2.3" stroke-linecap="round"/><circle cx="-10.4" cy="-16.6" r="1.2" fill="${L.skin}"/><circle cx="10.4" cy="-16.6" r="1.2" fill="${L.skin}"/>`
-        :`<path d="M-5.6 -10q-1.6 ${Math.max(1,4-t)} -1 ${Math.max(4,7-t)}M5.6 -10q1.6 ${Math.max(1,4-t)} 1 ${Math.max(4,7-t)}" stroke="${sd}" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="-6.6" cy="${-10+Math.max(4,7-t)}" r="1.05" fill="${L.skin}"/><circle cx="6.6" cy="${-10+Math.max(4,7-t)}" r="1.05" fill="${L.skin}"/>`;
-      const head=`${hair.back}<circle cx="0" cy="-16" r="5" fill="${L.skin}"/>${hair.front}`;
-      // Angekommen: das Gesicht zeigt, wie es der Insel geht (strahlt, zufrieden, müde, traurig, zieht sich zurück)
-      const eyesOpen=`<circle cx="-1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="-1.55" cy="-16.55" r=".23" fill="#fff"/><circle cx="2.05" cy="-16.55" r=".23" fill="#fff"/>`;
-      const ln=(d,c="#14151F",w=.55)=>`<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round"/>`;
-      const eyesM=md===4?ln("M-2.6 -16.1q.8-1.1 1.6 0M1 -16.1q.8-1.1 1.6 0")
-        :md===2?`<ellipse cx="-1.8" cy="-16.1" rx=".7" ry=".42" fill="#14151F"/><ellipse cx="1.8" cy="-16.1" rx=".7" ry=".42" fill="#14151F"/>${ln("M-2.7 -16.55h1.8M.9 -16.55h1.8","#14151F",.45)}`
-        :md===0?ln("M-2.6 -16.2q.8.8 1.6 0M1 -16.2q.8.8 1.6 0"):eyesOpen;
-      const browM=sad?ln("M-2.8 -18l1.5-.6M2.8 -18l-1.5-.6",brow,.5):ln("M-2.7 -18.1l1.5-.25M1.2 -18.35l1.5.25",brow,.5);
-      const mouthM=sad?ln("M-1.3 -13.2q1.3-.9 2.6 0","#5A3A2A",.6):md===2?ln("M-1 -13.5h2","#5A3A2A",.55)
-        :`<path d="M-1.45 -14q1.45 ${cheer||md===4?1.6:1.1} 2.9 0" stroke="#5A3A2A" stroke-width=".6" fill="${cheer||md===4?"#7A2032":"none"}" stroke-linecap="round"/>`;
-      const tears=sad?`<path d="M-3.3 -15q-.55.9-.02 1.3q.55-.4.02-1.3z" fill="#8FE3FF"/>${md===0?`<path d="M3.3 -15q-.55.9-.02 1.3q.55-.4.02-1.3z" fill="#8FE3FF"/>`:""}`:"";
-      const face=t<=2?(t===2?`<path d="M-1.2 -13.1h2.4" stroke="#2A1E1A" stroke-width=".5" stroke-linecap="round"/>`:"")
-        :`${t<4?eyesOpen:eyesM}${browM}
-          <circle cx="-3.2" cy="-14" r=".9" fill="#FF9C7A" opacity="${md===0&&t===4?.25:.5}"/><circle cx="3.2" cy="-14" r=".9" fill="#FF9C7A" opacity="${md===0&&t===4?.25:.5}"/>
-          ${mouthM}${t===4?tears:""}`;
-      // Unter 20 % Inselglück hängt eine kleine Regenwolke über dem Kopf
-      const rain=t===4&&md===0&&!r.lvFull?`<g class="mood-rain" transform="translate(1 -33.5)"><path d="M-3.8 .8q-1.6 0-1.4-1.4q.3-1.1 1.6-.8q.6-1.6 2.4-1.1q1.6-.3 1.9 1.3q1.3.3.8 1.9z" fill="#8F93AE"/><path d="M-2.2 1.5l-.4 1.1M-.2 1.5l-.4 1.1M1.8 1.5l-.4 1.1" stroke="#8FE3FF" stroke-width=".35" stroke-linecap="round"/></g>`:"";
-      // heller Umriss, damit man die Schatten auch im Dunkeln erkennt (wird mit der Farbe dünner)
-      const rim=t<3?`<g class="lv-rim" style="--rw:${[.55,.55,.37][t]}px"><path d="${body}"/><g transform="${hd}">${hair.back}<circle cx="0" cy="-16" r="5"/>${hair.front}</g></g>`:"";
-      const eyeC=LV_EYES[lookIdx(r).eye%LV_EYES.length];
-      const glow=t===0?`<g transform="${hd}"><path d="M-2.9 -15.6h1.9M1 -15.6h1.9" stroke="#9CDCFF" stroke-width=".9" filter="url(#lvGlow)"/><ellipse cx="0" cy="-12.8" rx="5.2" ry="3.4" fill="#9CDCFF" opacity=".38" filter="url(#lvGlow)"/></g>
-          <g transform="translate(0 -6.4) rotate(12)"><rect x="-1.4" y="-2.2" width="2.8" height="4" rx=".3" fill="#CFF3FF" filter="url(#lvGlow)"/></g>`
-        :t===1?`<g transform="${hd}" filter="url(#lvGlow)"><path d="M-3.05 -16.3a1.15 1.15 0 0 0 2.3 0zM.75 -16.3a1.15 1.15 0 0 0 2.3 0z" fill="${eyeC}"/></g>`
-        :t===2?`<g transform="${hd}"><g filter="url(#lvGlow)" opacity=".75"><circle cx="-1.9" cy="-16.4" r=".95" fill="${eyeC}"/><circle cx="1.9" cy="-16.4" r=".95" fill="${eyeC}"/></g><circle cx="-1.9" cy="-16.4" r=".48" fill="#14151F"/><circle cx="1.9" cy="-16.4" r=".48" fill="#14151F"/></g>`:"";
-      return `<g transform="translate(${x} ${y})"><title>${esc(r.name)}${r.phone?" (am Handy)":t<4?` (${LV_NAMES[t]})`:""}</title><ellipse cx="0" cy=".4" rx="7" ry="1.2" fill="#000" opacity="${t<2?.3:.18}"/><g transform="rotate(${tilt})">${t<4?`<g filter="url(#lv${t})">`:""}
-        ${alt?`<path d="M8.4 0v-8q0-1.8-1.8-1.8" stroke="#8A5A3B" stroke-width="1.1" fill="none" stroke-linecap="round"/>`:""}
-        <path d="M-2.4 -1v1.6M2.4 -1v1.6" stroke="${L.pants}" stroke-width="2" stroke-linecap="round"/><path d="${body}" fill="${L.shirt}"/>${L.pat?`<g clip-path="url(#lvBody)">${patSvg(L.pat,L.shirt,r.name)}</g>`:""}<g transform="translate(0 -2.2)">${acc.body}</g>${arms}
-        <g transform="${hd}">${head}${beardSvg(L.beard,L.hair)}${face}${acc.head}
-          ${r.retired?`<path d="M-3.6 -16.4h2.6M1 -16.4h2.6M-1 -16.4h2" stroke="#3A3D58" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/><circle cx="1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/>`:""}</g>${t<4?"</g>":""}${rim}${glow}</g>${cheer?LV_SPARK_BIG:""}${rain}</g>`;
-    }
-    return `<g transform="translate(${x} ${y}) scale(${kid})"${t<4?` filter="url(#lv${t})"`:""}><title>${esc(r.name)}</title>
-      <path d="M-2.4 -3.4v3.2M2.4 -3.4v3.2" stroke="${L.pants}" stroke-width="2.4" stroke-linecap="round"/>
-      <path d="M-6 -2.6c0-6 2.4-8.6 6-8.6s6 2.6 6 8.6z" fill="${L.shirt}"/>${acc.body}
-      ${st==="kind"?`<g transform="translate(0 -12) scale(1.18) translate(0 12)">`:""}${hair.back}<circle cx="0" cy="-16" r="5" fill="${L.skin}"/>${hair.front}
-      <circle cx="-1.8" cy="-15.6" r=".75" fill="#14151F"/><circle cx="1.8" cy="-15.6" r=".75" fill="#14151F"/>
-      <circle cx="-3.2" cy="-13.8" r="1" fill="#FF9C7A" opacity=".35"/><circle cx="3.2" cy="-13.8" r="1" fill="#FF9C7A" opacity=".35"/>${mouth}${acc.head}
-      ${r.retired?`<path d="M-3.6 -16.4h2.6M1 -16.4h2.6M-1 -16.4h2" stroke="#3A3D58" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-16" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/><circle cx="1.8" cy="-16" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/>`:""}${st==="kind"?"</g>":""}
-      ${st==="alt"?`<path d="M7.4 0v-9.4q0-1.8-1.8-1.8" stroke="#8A5A3B" stroke-width="1.1" fill="none" stroke-linecap="round"/>`:""}${r.phone?PHONE_FIG:""}</g>`;
+    if(r.sick) return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (krank: ${esc(r.sick.kind)})</title><rect x="-9" y="-6" width="18" height="6" rx="2" fill="#8A5A3B"/><rect x="-8" y="-9" width="16" height="5" rx="2" fill="#9CC8EE"/><circle cx="-6" cy="-10" r="4.4" fill="${charOf(r).o.fur}"/><path d="M-7.4 -10.4h1.2M-5 -10.4h1.2" stroke="#14151F" stroke-width=".6"/><circle cx="-8" cy="-9" r="1" fill="#E5484D" opacity=".7"/><text x="2" y="-12" font-size="6" fill="#F3F1EA" font-family="Manrope, sans-serif">z</text></g>`;
+    // Inselbewohner aus dem Figurenkonzept (js/bewohner.js): beim Ankommen Smombie und Schatten, danach Gefühle nach Inselglück
+    const t=lvOf(r), md=moodOf(r), ch=charOf(r), kidS=st==="baby"?.55:st==="kind"?.74:1, kidish=st==="baby"||st==="kind";
+    const cheer=t===4&&!kidish&&(r.cheer||(typeof S!=="undefined"&&S&&S.glueck>=100&&!r.lvFull));   // Arme hoch nur bei 100 % Inselglück
+    const hatOn=L.acc.some(a=>HAT_ACC.includes(a));
+    const accHead=acc.head?`<g transform="translate(0 -66) scale(6) translate(0 16)">${acc.head}</g>`:"";
+    const accBody=acc.body?`<g transform="scale(3) translate(0 -2.2)">${acc.body}</g>`:"";
+    const pat=L.pat&&!kidish?`<g clip-path="url(#bwBody)"><g transform="scale(3 3.1)">${patSvg(L.pat,ch.o.cloth,r.name)}</g></g>`:"";
+    const E=BEW.eyeOf(ch), eyeC=LV_EYES[lookIdx(r).eye%LV_EYES.length];
+    const specs=r.retired&&t===4?[E.l,E.r].map(ex=>`<circle cx="${ex}" cy="${E.y}" r="${7.5*E.s}" fill="none" stroke="#3A3D58" stroke-width="2"/>`).join("")+`<path d="M${E.l+7.5*E.s} ${E.y}H${E.r-7.5*E.s}" stroke="#3A3D58" stroke-width="2"/>`:"";
+    const inner=BEW.draw(ch,{mood:t===4?md:null,cheer,noItem:kidish||t<=1,noTop:kidish||hatOn,accHead,accBody,pat,blank:t<=2});
+    const tilt=t<4?[7,4,2,0][t]:md===0?3:0;
+    const rain=t===4&&md===0&&!r.lvFull?`<g class="mood-rain">${BEW.rain}</g>`:"";
+    return `<g transform="translate(${x} ${y})"><title>${esc(r.name)}${r.phone?" (am Handy)":t<4?` (${LV_NAMES[t]})`:""}</title><ellipse cx="0" cy=".4" rx="${8*kidS}" ry="1.2" fill="#000" opacity="${t<2?.3:.18}"/>
+      ${st==="alt"?`<path d="M9.4 0v-8q0-1.8-1.8-1.8" stroke="#8A5A3B" stroke-width="1.1" fill="none" stroke-linecap="round"/>`:""}
+      <g transform="rotate(${tilt}) scale(${(BEW_K*kidS).toFixed(3)})">${t<4?`<g filter="url(#lv${t})">`:""}${inner}${specs}${t<4?"</g>":""}${BEW.glow(ch,t,eyeC)}${rain}</g>${cheer?LV_SPARK_BIG:""}</g>`;
   }
   const s=tierScale(r);
   return `<g transform="translate(${x} ${y}) scale(${s})"><title>${esc(r.name)} (${esc(r.art)})</title>${animalSvg(r.art,animalVar(r))}${gearSvg(r.art,r.gear)}</g>`;
@@ -3431,7 +3390,7 @@ function whisperSheet(){
   sheet(`<p class="label">Inselgeflüster</p><h2>Was heute erzählt wird</h2><div class="whisper" style="display:flex;flex-direction:column;gap:10px">${whisperRow(null,lucLine())}${whispers().map(w=>whisperRow(w.r,w.t)).join("")}</div><button class="btn" data-ok>Schließen</button>`);
 }
 /* Entwicklermodus: 7-mal auf die Versionszeile in den Einstellungen tippen (lokal immer an) */
-const APP_VERSION="1.99";
+const APP_VERSION="2.00";
 // Entwicklermodus: per Schalter (7× auf „Version“) oder lokal im Browser. Die iPhone-App läuft auch unter
 // „localhost“ (capacitor://localhost), dort zählt nur der Schalter, sonst sähen alle den Entwickler-Bereich.
 function devMode(){try{const C=window.Capacitor, app=!!(C&&C.isNativePlatform&&C.isNativePlatform());
@@ -3596,15 +3555,15 @@ function feedSheet(key){
   document.querySelectorAll("#modalRoot [data-ff]").forEach(b=>b.onclick=()=>{filt=b.dataset.ff;shown=30;draw()});
   draw();
 }
+/* Sammlung: welche Figuren schon auf der Insel gelebt haben, nach Seltenheit */
 function viewArten(){
-  const lived=new Set(S.residents.filter(r=>r.kind==="tier").map(r=>r.art)), seen=new Set([...lived].concat(S.seenArts||[]));
-  const all=LAND.concat(SEA).concat(FAR_ANIMALS);
-  return `<div class="card"><div class="row between"><p class="label">Tierarten entdeckt</p><span class="small muted num">${all.filter(a=>seen.has(a)).length} / ${all.length}</span></div>
-  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">${all.map(a=>{const ok=seen.has(a);
-    return `<div style="background:var(--ground);border-radius:14px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;${ok?"":"opacity:.4"}">
-      <svg width="48" height="34" viewBox="${artVB(a,48/34)}" aria-hidden="true">${ok?animalSvg(a):`<g opacity=".5" style="filter:brightness(0) invert(.45)">${animalSvg(a)}</g>`}</svg>
-      <span style="font-size:${ok&&a.length>9?"9.5px":"11px"};letter-spacing:${ok&&a.length>9?"-.2px":"0"};font-weight:700;text-align:center;line-height:1.2;max-width:100%">${ok?(a==="Meerschweinchen"?"Meer&shy;schweinchen":a):"?"}</span>${ok&&!lived.has(a)?`<span style="font-size:10px;color:var(--lime);font-weight:700">zu Besuch</span>`:""}</div>`}).join("")}</div>
-  <p class="small muted">Delfine und Wale kommen erst, wenn der Leuchtturm steht. Papagei, Elch, Kamel und Eisbär leben nur in fernen Inselwelten.</p></div>`;
+  const met=new Set(S.residents.filter(r=>r.kind==="mensch"&&r.ch).map(r=>r.ch)), all=BEW.ALL.slice().sort((a,b)=>a.r-b.r);
+  const RC=["#A4A6BD","#C8F169","#7FD4E8","#B9A6FF","#FFB86B"];
+  return `<div class="card"><div class="row between"><p class="label">Bewohner entdeckt</p><span class="small muted num">${all.filter(f=>met.has(f.n)).length} / ${all.length}</span></div>
+  <div class="char-grid">${all.map(f=>{const ok=met.has(f.n);
+    return `<div class="char-cell${ok?"":" off"}"><svg width="44" height="50" viewBox="-70 -150 140 158" aria-hidden="true">${ok?BEW.draw(f,{mood:3}):`<g style="filter:brightness(0) invert(.35)">${BEW.draw(f,{mood:3,noItem:1})}</g>`}</svg>
+      <span class="char-n">${ok?esc(f.n):"?"}</span><span class="char-r" style="color:${RC[f.r]}">${"★".repeat(f.r+1)}</span></div>`}).join("")}</div>
+  <p class="small muted">Seltene Figuren ziehen nur selten ein. Haustiere bringen die Figuren selbst mit.</p></div>`;
 }
 /* Tab Zeit: gewonnene Zeit mit Wochenbalken, Inseljahr als Kalender, Umrechnungen als Sammelkarten */
 let zeitPage=0, zeitSel=null;
@@ -5026,7 +4985,7 @@ function nameSheet(ev){
   let head="", text="";
   if(ev.type==="arrival"){
     const partner=ev.partner?S.residents.find(x=>x.id===ev.partner):null;
-    head=r.kind==="mensch"?"Jemand Neues zieht ein":isSea(r)?artikel(r.art,true)+" "+r.art+" ist dem Leuchtturm gefolgt":"Neu auf der Insel: "+artikel(r.art)+" "+r.art;
+    head=r.kind==="mensch"?"Neu auf der Insel: "+r.name:isSea(r)?artikel(r.art,true)+" "+r.art+" ist dem Leuchtturm gefolgt":"Neu auf der Insel: "+artikel(r.art)+" "+r.art;
     text=(r.owner?"Gehört ab jetzt zu "+((S.residents.find(x=>x.id===r.owner)||{}).name||"")+". ":"")+(r.kind==="mensch"?"Arbeitet als "+jobName(r.job)+", "+traitName(r.trait)+". "+(r.phone?"Hat das Handy vom Festland mitgebracht. Nach drei guten Tagen ist "+r.name+" angekommen. ":""):"")+"Deine Insel war mehrere Tage glücklich. Das hat sich herumgesprochen."+(partner?" Und: "+partner.name+" ist nicht mehr allein.":"");
   } else if(ev.type==="birth"){
     const ps=ev.parents.map(id=>S.residents.find(x=>x.id===id)).filter(Boolean);
@@ -5036,11 +4995,11 @@ function nameSheet(ev){
   const list=r.kind==="mensch"?HUMAN_NAMES:ANIMAL_NAMES;
   const draft=r.kind==="mensch"?lookIdx(r):tierDraft(r);
   sheet(`${ev.type==="rename"?"":`<div class="anim">${animScene(ev)}</div>`}<p class="label" style="color:var(--lime)">${ev.type==="rename"?"Name und Aussehen":ev.type==="birth"?"Nachwuchs":"Neue Bewohner"}</p>
-    <h2>${esc(head)}</h2><p class="muted">${esc(text)}</p>
+    <h2>${esc(head)}</h2>${r.kind==="mensch"&&ev.type==="arrival"?(c=>`<p class="char-tag"><span>${esc(c.sp.split(" · ")[0])}</span> <b style="color:${["#9FD9A0","#7FC4FF","#B6A4FF","#FFC85C","#FF8FD8"][c.r]}">${"★".repeat(c.r+1)} ${esc(BEW.RAR[c.r])}</b></p>`)(charOf(r)):""}<p class="muted">${esc(text)}</p>
     <label class="field" for="nameIn">Wie soll ${r.kind==="mensch"?"die Person":"das Tier"} heißen?</label>
     <div class="row"><input id="nameIn" type="text" maxlength="20" value="${esc(r.name)}"><button class="iconbtn" id="dice" aria-label="Zufälligen Namen würfeln"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B6A4FF" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.3" fill="#B6A4FF"/><circle cx="15" cy="15" r="1.3" fill="#B6A4FF"/><circle cx="15" cy="9" r="1.3" fill="#B6A4FF"/><circle cx="9" cy="15" r="1.3" fill="#B6A4FF"/></svg></button></div>
     ${lookEditor(r,draft)}${r.kind==="mensch"&&lvOf(r)<4?`<p class="small muted lv-hint">✨ So sieht ${esc(r.name)} aus, wenn ${esc(r.name)} angekommen ist. Gerade: <b>${LV_NAMES[lvOf(r)]}</b>. ${arrLeft(r)===1?"Noch 1 guter Tag.":"Noch "+arrLeft(r)+" gute Tage."}</p>`:""}
-    ${r.kind==="tier"&&!isSea(r)&&adults().length?`<label class="field" for="ownSel">Gehört zu<select id="ownSel" style="height:52px;border:1.5px solid var(--line);border-radius:16px;background:var(--ground);color:var(--ink);font:700 17px var(--body);padding:0 12px">${adults().map(a=>`<option value="${a.id}" ${a.id===r.owner?"selected":""}>${esc(a.name)}</option>`).join("")}<option value="" ${r.owner?"":"selected"}>allen zusammen</option></select></label>`:""}
+    ${r.kind==="tier"&&!isSea(r)&&adults().length?`<label class="field" for="ownSel">Gehört zu<select id="ownSel" style="height:52px;border:1.5px solid var(--line);border-radius:16px;background:var(--ground);color:var(--ink);font:700 17px var(--body);padding:0 12px">${adults().map(a=>`<option value="${a.id}" ${a.id===r.owner?"selected":""}>${esc(a.name)}</option>`).join("")}</select></label>`:""}
     <button class="btn" id="nameOk">${ev.type==="rename"?"Speichern":"Willkommen heißen"}</button>
     <button class="btn ghost" id="nameNo">${ev.type==="rename"?"Verwerfen":"Änderungen verwerfen"}</button>`);
   const inp=$("#nameIn");
@@ -5075,12 +5034,12 @@ function lookPreview(r,draft){
   const tmp=Object.assign({},r,{sick:null,phone:false,lv:4,lvUp:null,lvFull:true});   // im Editor sieht man immer, wie jemand ganz zurück aussieht
   if(r.kind==="mensch") tmp.look=draft; else {tmp.fur=draft.fur; tmp.gear=tierGear(draft)}
   const adult=r.kind==="mensch"&&stage(r)!=="baby"&&stage(r)!=="kind";
-  const tier=r.kind!=="mensch", main=`<svg width="${tier?124:76}" height="${tier?104:adult?92:78}" viewBox="${r.kind==="mensch"?(stage(r)==="baby"?"-8.5 -15.5 17 17":stage(r)==="kind"?"-12 -25 24 26":"-13.5 -32.4 27 33.4"):tierVB(tmp.art,124/104,tierScale(tmp))}" aria-hidden="true">${figure(tmp,0,0)}</svg>`;
+  const tier=r.kind!=="mensch", main=`<svg width="${tier?124:76}" height="${tier?104:adult?92:78}" viewBox="${r.kind==="mensch"?(stage(r)==="baby"?"-10 -19 20 20":stage(r)==="kind"?"-12 -25 24 26":"-15 -34 30 35"):tierVB(tmp.art,124/104,tierScale(tmp))}" aria-hidden="true">${figure(tmp,0,0)}</svg>`;
   if(!adult) return main;
   // Kleiner Spiegel: beim Ankommen (und bei den Leuchtaugen) der Schatten, danach das Gesicht von heute
-  const arriving=lvOf(r)<4&&!r.lvFull||LOOK_PANE==="augen";
+  const arriving=lvOf(r)<4&&!r.lvFull;
   const sh=arriving?Object.assign({},tmp,{lv:1,lvFull:false,home:false}):Object.assign({},tmp,{lvFull:false,home:true});
-  return main+`<div class="look-shadow"><svg width="40" height="46" viewBox="-11 -35 24 36" aria-hidden="true">${figure(sh,0,0)}</svg><span>${arriving?"beim Ankommen":"heute: "+MOOD_NAMES[moodOf(sh)]}</span></div>`;
+  return main+`<div class="look-shadow"><svg width="40" height="46" viewBox="-13 -39 27 40" aria-hidden="true">${figure(sh,0,0)}</svg><span>${arriving?"beim Ankommen":"heute: "+MOOD_NAMES[moodOf(sh)]}</span></div>`;
 }
 let LOOK_PANE="looks";
 /* Fertige Looks: komplette Stile als Startpunkt, danach in der Umkleide anpassen */
@@ -5091,10 +5050,11 @@ const LOOKS=[["Surfer",{skin:1,style:18,hair:4,shirt:5,pat:7,beard:0,acc:[]}],["
   ["Bücherwurm",{skin:0,style:2,hair:3,shirt:0,pat:5,beard:0,acc:[1,2],accC:8}],["Strandkind",{skin:4,style:4,hair:5,shirt:4,pat:7,beard:0,acc:[3]}],["Bergfex",{skin:1,style:14,hair:3,beard:1,shirt:12,pat:3,acc:[1],accC:8}],["DJ",{skin:5,style:3,hair:9,shirt:14,pat:9,beard:0,acc:[3]}]];
 const UK_PANES=[["looks","✨","Looks"],["gesicht","🙂","Gesicht"],["haare","💇","Haare"],["bart","🧔","Bart"],["shirt","👕","Shirt"],["muster","🎨","Muster"],["extras","🕶️","Extras"],["augen","👁️","Augen"]];
 function ukFig(r,d,ch,s){const t=Object.assign({},r,{sick:null,phone:false,lv:4,lvUp:null,lvFull:true,look:Object.assign({},d,ch)});
-  return `<svg width="${s}" height="${Math.round(s*1.15)}" viewBox="-12.5 -31 25 32" aria-hidden="true">${figure(t,0,0)}</svg>`}
+  return `<svg width="${s}" height="${Math.round(s*1.15)}" viewBox="-15 -34 30 35" aria-hidden="true">${figure(t,0,0)}</svg>`}
 function umkleide(r,d){
-  const kid=stage(r)==="kind", panes=UK_PANES.filter(p=>!kid||!["bart","muster","augen"].includes(p[0]));
-  if(!panes.some(p=>p[0]===LOOK_PANE)) LOOK_PANE="looks";
+  // Die Bewohner haben ihren festen Look aus dem Figurenkonzept: in der Umkleide gibt es nur Extras
+  const kid=stage(r)==="kind", panes=UK_PANES.filter(p=>p[0]==="extras");
+  if(!panes.some(p=>p[0]===LOOK_PANE)) LOOK_PANE="extras";
   const sw=(label,key,list,sel)=>`<div class="sw-row" role="radiogroup" aria-label="${label}"><span class="small muted">${label}</span>${list.map((c,i)=>`<button type="button" class="sw${i===sel?" on":""}" data-look="${key}" data-v="${i}" style="background:${c}" aria-label="${label} ${i+1}" aria-pressed="${i===sel}"></button>`).join("")}</div>`;
   const tiles=(key,names,cur,ch)=>`<div class="uk-grid" role="radiogroup">${names.map((n,i)=>`<button type="button" class="uk-tile${i===cur?" on":""}" data-look="${key}" data-v="${i}" aria-label="${n}" aria-pressed="${i===cur}">${ukFig(r,d,ch(i),62)}</button>`).join("")}</div>`;
   const al=accList(d.acc);
@@ -5109,7 +5069,7 @@ function umkleide(r,d){
     augen:`${sw("Leuchtaugen (beim Ankommen)","eye",LV_EYES,(d.eye||0)%LV_EYES.length)}<p class="small muted">So leuchten die Augen in den ersten Tagen auf der Insel, solange die Farbe noch fehlt. Unten links im Spiegel siehst du es.</p>`
   }[LOOK_PANE];
   return `<div class="uk"><div class="uk-rail" role="tablist">${panes.map(([k,e,n])=>`<button type="button" role="tab" class="uk-r${k===LOOK_PANE?" on":""}" data-pane="${k}" aria-selected="${k===LOOK_PANE}"><b aria-hidden="true">${e}</b><i>${n}</i></button>`).join("")}</div>
-    <div class="uk-main"><div class="uk-mir"><div class="look-prev" id="lookPrev">${lookPreview(r,d)}</div><button type="button" class="uk-photo" data-photo aria-label="Aussehen aus Foto übernehmen">📷</button><button type="button" class="uk-dice" data-dice aria-label="Zufälliger Look">🎲</button></div>
+    <div class="uk-main"><div class="uk-mir"><div class="look-prev" id="lookPrev">${lookPreview(r,d)}</div><button type="button" class="uk-dice" data-dice aria-label="Zufälliger Look">🎲</button></div>
     ${photoBanner(r,d)}<div class="uk-body">${body}</div></div></div>`;
 }
 /* Umkleide für Tiere: gleicher Aufbau wie bei Menschen (Leiste links, Spiegel, Kacheln) */

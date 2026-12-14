@@ -37,25 +37,16 @@ test("Ankommen sieht man auf der Insel, der Editor zeigt die volle Farbe", async
   await expect(page.locator("#lookPrev .look-shadow")).toContainText("beim Ankommen");
 });
 
-test("Umkleide: Looks, Leuchtaugen, Muster, Bart und Frisur wählen", async ({ page }) => {
+test("Umkleide: Bewohner behalten ihren Look, es gibt nur Extras", async ({ page }) => {
   await newGame(page);
   const id = await page.evaluate(() => { document.getElementById("modalRoot").innerHTML = ""; const r = T.S.residents.find(x => x.kind === "mensch" && x.job); T.nameSheet({ type: "rename", id: r.id }); return r.id; });
-  await expect(page.locator("#modalRoot [data-lookset]")).toHaveCount(16);
-  await page.click('#modalRoot [data-lookset="4"]');                       // Hipster: Vollbart, Männerdutt
+  await expect(page.locator("#modalRoot [data-pane]")).toHaveCount(1);
+  await expect(page.locator("#modalRoot [data-lookset], #modalRoot [data-look=style], #modalRoot [data-photo]")).toHaveCount(0);
   await expect(page.locator("#lookPrev .look-shadow")).toBeVisible();
-  await page.click('#modalRoot [data-pane="augen"]');
-  await expect(page.locator('#modalRoot [data-look="eye"]')).toHaveCount(5);
-  await page.click('#modalRoot [data-look="eye"][data-v="3"]');
-  await expect(page.locator('#lookPrev .look-shadow [fill="#FF8FB1"]').first()).toBeAttached();
-  await page.click('#modalRoot [data-pane="muster"]');
-  await page.click('#modalRoot [data-look="pat"][data-v="1"]');
-  await page.click('#modalRoot [data-pane="shirt"]');
-  await page.click('#modalRoot [data-look="shirt"][data-v="2"]');
-  await page.click('#modalRoot [data-pane="haare"]');
-  await page.click('#modalRoot [data-look="style"][data-v="13"]');
+  await page.click('#modalRoot [data-look="acc"][data-v="2"]');
   await page.click("#nameOk");
   const look = await page.evaluate(id => T.S.residents.find(x => x.id === id).look, id);
-  expect([look.eye, look.pat, look.shirt, look.beard, look.style]).toEqual([3, 1, 2, 4, 13]);
+  expect([].concat(look.acc)).toContain(2);
 });
 
 test("Angekommene bleiben in Farbe und zeigen Gefühle nach Inselglück", async ({ page }) => {
@@ -77,16 +68,14 @@ test("Umkleide: der kleine Spiegel zeigt das Gesicht von heute", async ({ page }
   await page.evaluate(() => { const M = T.S.residents.filter(x => x.kind === "mensch"); M.forEach(m => { m.phone = false; m.lv = 4; m.home = true; }); T.S.glueck = 30;
     document.getElementById("modalRoot").innerHTML = ""; T.nameSheet({ type: "rename", id: M[0].id }); });
   await expect(page.locator("#lookPrev .look-shadow")).toContainText("traurig");
-  await page.click('#modalRoot [data-pane="augen"]');
-  await expect(page.locator("#lookPrev .look-shadow")).toContainText("beim Ankommen");
 });
 
 test("Arme hoch nur bei 100 % Glück", async ({ page }) => {
   await newGame(page);
   const n = await page.evaluate(() => {
     const M = T.S.residents.filter(x => x.kind === "mensch"); M.forEach(m => { m.phone = false; m.lv = 4; });
-    T.S.glueck = 95; T.render(); const a = document.querySelectorAll('#scene path[d^="M-5.6 -10l-4.4-6"]').length;
-    T.S.glueck = 100; T.render(); const b = document.querySelectorAll('#scene path[d^="M-5.6 -10l-4.4-6"]').length;
+    T.S.glueck = 95; T.render(); const a = document.querySelectorAll('#scene .arms-up').length;
+    T.S.glueck = 100; T.render(); const b = document.querySelectorAll('#scene .arms-up').length;
     return [a, b];
   });
   expect(n[0]).toBe(0);
