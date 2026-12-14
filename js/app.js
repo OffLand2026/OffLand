@@ -1241,6 +1241,7 @@ function focusSheet(dur){
       <p class="small" style="font-weight:700;margin-bottom:-4px">Wie lange?</p>
       <div class="row" style="flex-wrap:wrap">${[15,25,45,60,90].map(m=>`<button type="button" class="btn ${d.dur===m?"":"secondary"}" style="flex:1 1 52px;padding:0" data-fdur="${m}">${m} min</button>`).join("")}</div>
       <p class="small muted">${d.dur<=15?"Kurz und knackig, gut zum Reinkommen.":d.dur===25?"25 Minuten sind ein klassischer Fokus-Block. Danach 5 Minuten Pause.":d.dur===45?"Ein langer Block, gut für Lernstoff oder eine größere Aufgabe.":"Lange Fahrt: Plan eine kurze Pause zur Hälfte ein, aber ohne Handy."} Tipp: ${tip}</p>
+      ${boatShieldOn()?`<p class="small" style="color:var(--amber)">🛡️ Deine gewählten Apps sind während der Fahrt gesperrt. Öffnest du eine trotzdem, gerät das Boot in Seenot, beim zweiten Mal kentert es.</p>`:""}
       <button class="btn" id="fGo">Losfahren</button><button class="btn ghost" id="fNo">Abbrechen</button>`);
     document.querySelectorAll("[data-fcat]").forEach(b=>b.onclick=()=>{focusDraft.task=$("#fTask").value;focusDraft.cat=b.dataset.fcat;draw()});
     document.querySelectorAll("[data-fdur]").forEach(b=>b.onclick=()=>{focusDraft.task=$("#fTask").value;focusDraft.dur=+b.dataset.fdur;draw()});
@@ -1264,35 +1265,45 @@ function ringAlarm(){
   if(ac) for(let r=0;r<3;r++){const t=r*1.1;[1047,1319,1568,2093].forEach((f,i)=>tone(ac,f,t+i*.12,.35,{type:"triangle",vol:.16}))}
   try{if(navigator.vibrate) navigator.vibrate([300,150,300,150,300])}catch(e){}
 }
-function startBoat(dur,cat,task){
+function startBoat(dur,cat,task,joint){
   const crew=adults().find(r=>r.job==="fischer")||pick(adults())||null;
-  stat("boot"); S.boat={start:Date.now(),dur,crew:crew?crew.id:null,left:0,cat:cat||"ruhe",task:task||""}; save();
+  stat("boot"); S.boat={start:Date.now(),dur,crew:crew?crew.id:null,left:0,cat:cat||"ruhe",task:task||"",joint:joint||null}; save();
   if(S.alarm!==false){const keep=S.sound;S.sound=true;audio();S.sound=keep}   // Ton jetzt freischalten, solange getippt wurde
-  alarmSchedule(S.boat); liveStart(S.boat);
-  if(S.shield&&S.shield.mode==="focus"&&ST&&ST.shieldFocus) ST.shieldFocus({on:true}).catch(()=>{});
+  alarmSchedule(S.boat); liveStart(S.boat); boatShield(true);
   const el=document.documentElement;
   // Nur im Browser: In der iPhone-App ist schon alles Vollbild, dort meldet iOS sonst „localhost ist im Vollbildmodus“ und die Ansicht verrutscht
   if(!isNativeApp()&&el.requestFullscreen&&!document.fullscreenElement) el.requestFullscreen().catch(()=>{});
   render();
 }
 function boatLeft(){if(!S.boat)return 0;return Math.max(0,S.boat.start+S.boat.dur*60000-Date.now())}
-function finishBoat(){
-  if(!S.boat) return;
-  const b=S.boat; S.boat=null;
-  if(S.shield&&S.shield.mode==="focus"&&ST&&ST.shieldFocus) ST.shieldFocus({on:false}).catch(()=>{});
-  const late=Date.now()-(b.start+b.dur*60000)>5000;          // in der iPhone-App hat dann schon die Mitteilung geklingelt
-  if(!document.hidden&&!(FA&&late)) ringAlarm();
-  alarmCancel(); liveEnd(true);
-  S.pending.push({type:"boat",dur:b.dur,crew:b.crew,left:b.left||0,cat:b.cat||null,task:b.task||""});
-  save(); render(); showPending();
+/* Während der Fahrt sperrt der Insel-Schutz die gewählten Apps (wenn er eingerichtet ist), egal welcher Modus.
+   „Trotzdem öffnen“ bringt das Boot in Seenot, beim zweiten Mal kentert es (ios/App/Shared/IslandShield.swift). */
+const boatShieldOn=()=>!!(S.shield&&S.shield.mode&&S.shield.mode!=="off"&&ST&&ST.shieldFocus);
+function boatShield(on){if(!boatShieldOn()) return; ST.shieldFocus(on&&S.boat?{on:true,until:S.boat.start+S.boat.dur*60000}:{on:false}).catch(()=>{})}
+async function boatSea(b){   // wie oft während der Fahrt trotzdem geöffnet wurde
+  if(!boatShieldOn()||!ST.shieldStats) return 0;
+  if(ST===ST_SIM) return b.simSea||0;
+  try{const st=await ST.shieldStats({}); return (st&&st.boatBreaks)||0}catch(e){return 0}
 }
-function boatHonest(ok,dur,crewId,cat,task,done){
+function finishBoat(){
+  if(!S.boat||finishBoat.busy) return;
+  const b=S.boat; finishBoat.busy=true;
+  boatSea(b).then(sea=>{
+    finishBoat.busy=false; if(S.boat!==b) return; S.boat=null; boatShield(false);
+    const late=Date.now()-(b.start+b.dur*60000)>5000;          // in der iPhone-App hat dann schon die Mitteilung geklingelt
+    if(!document.hidden&&!(FA&&late)) ringAlarm();
+    alarmCancel(); liveEnd(true);
+    S.pending.push({type:"boat",dur:b.dur,crew:b.crew,left:b.left||0,cat:b.cat||null,task:b.task||"",sea,joint:b.joint||null});
+    save(); render(); showPending();
+  });
+}
+function boatHonest(ok,dur,crewId,cat,task,done,sunk){
   if(ok){
     S.focusLog=[{day:today(),at:Date.now(),cat:cat||"ruhe",task:task||"",min:dur,done:!!done}].concat(S.focusLog||[]).slice(0,300);
     if(done){S.points+=Math.round(dur/5);glAdd(2)}const fish=Math.max(1,Math.round(dur/10))*(has("floss")?2:1)*(has("a_eisfischen")?2:1), pts=Math.round(dur*(owns("angel")?1.2:1)*(has("f_wikinger")?1.2:1));S.fish+=fish;S.points+=pts;S.material+=dur;S.focusMin+=dur;
     log("Fokus-Bootsfahrt: "+dur+" Minuten "+(cat?focusCat(cat)[1]:"ohne Handy")+(task?" ("+task+")":"")+". "+fish+" Fische, +"+(pts+(done?Math.round(dur/5):0))+" Punkte"+(done?", Vorhaben geschafft!":"."),"good");
     if(S.wish&&S.wish.type==="boot"&&dur>=S.wish.need) fulfillWish()}
-  else log("Die Bootsfahrt kam leer zurück. Beim nächsten Mal klappt es.","bad");
+  else log(sunk?"Das Boot ist in Seenot gekentert: zweimal trotzdem eine gesperrte App geöffnet. Der Fang ist über Bord.":"Die Bootsfahrt kam leer zurück. Beim nächsten Mal klappt es.","bad");
   save();
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&S.boat){S.boat.left=(S.boat.left||0)+1;save()}});
@@ -1358,6 +1369,7 @@ function renderFocus(){
       <p class="label" style="color:#F3F1EA;opacity:.8">${S.boat.cat?esc(focusCat(S.boat.cat)[1]):"Fokus-Bootsfahrt"} · ${S.boat.dur} min</p>
       <p class="focus-time num" id="boatTime" aria-live="off">--:--</p>
       ${S.boat.task?`<p class="focus-msg" style="font-weight:800;font-size:19px">${esc(S.boat.task)}</p>`:""}
+      ${S.boat.joint?`<p class="focus-msg" style="font-weight:800">⛵ Gemeinsam mit ${esc(S.boat.joint.name)}</p>`:""}
       <p class="focus-msg">${S.boat.cat&&S.boat.cat!=="ruhe"?"Du "+focusCat(S.boat.cat)[2]+", "+(crew?esc(crew.name)+" fischt solange.":"das Boot fischt solange."):(crew?esc(crew.name)+" ist draußen beim Fischen.":"Das Boot ist draußen.")} Leg das Handy weg, bis das Boot zurück ist.</p>
     </div>
     <div class="focus-bottom">
@@ -1370,7 +1382,7 @@ function renderFocus(){
     modal(`<h2>Bootsfahrt abbrechen?</h2><p class="muted">Das Boot kehrt ohne Fang zurück. Punkte und Baumaterial gibt es nur, wenn du durchhältst.</p>
       <div class="row"><button class="btn grow" id="stopNo">Weiterfahren</button><button class="btn secondary grow" id="stopYes">Abbrechen</button></div>`);
     $("#stopNo").onclick=closeModal;
-    $("#stopYes").onclick=()=>{S.boat=null;alarmCancel();liveEnd(false);if(S.shield&&S.shield.mode==="focus"&&ST&&ST.shieldFocus)ST.shieldFocus({on:false}).catch(()=>{});log("Bootsfahrt abgebrochen.","info");save();closeModal();render()};
+    $("#stopYes").onclick=()=>{const j=S.boat.joint;S.boat=null;alarmCancel();liveEnd(false);boatShield(false);log("Bootsfahrt abgebrochen.","info");if(j)jointReport(j,false);save();closeModal();render()};
     $("#stopNo").focus();
   };
   updateFocus();
@@ -3282,6 +3294,7 @@ function viewHeute(){
       <span class="tgoal" style="left:${(S.budget/smax*100).toFixed(1)}%"><b>Ziel ${hm(S.budget)}</b></span></div>
     <div class="tticks">${[0,1,2,3].map(k=>`<span>${Math.round(smax*k/3/60)} h</span>`).join("")}</div>
     <p class="live-prev" id="liveTxt" aria-live="polite"></p>
+    ${moodRow("Wie war der Tag?","data-mood",MOOD_PICK)}
     ${feature("monster")?`<details><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px">oder pro App eintragen ›</summary>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px">${S.apps.map(a=>`<label class="field" for="app_${a.id}" style="font-size:13px">${esc(a.name)} <span class="muted" style="font-weight:500">Limit ${a.limit} min</span><input id="app_${a.id}" type="number" min="0" max="1440" inputmode="numeric" placeholder="Minuten"></label>`).join("")}</div>
     </details>`:""}
@@ -3405,7 +3418,7 @@ function whisperSheet(){
   sheet(`<p class="label">Inselgeflüster</p><h2>Was heute erzählt wird</h2><div class="whisper" style="display:flex;flex-direction:column;gap:10px">${whisperRow(null,lucLine())}${whispers().map(w=>whisperRow(w.r,w.t)).join("")}</div><button class="btn" data-ok>Schließen</button>`);
 }
 /* Entwicklermodus: 7-mal auf die Versionszeile in den Einstellungen tippen (lokal immer an) */
-const APP_VERSION="1.97";
+const APP_VERSION="1.98";
 // Entwicklermodus: per Schalter (7× auf „Version“) oder lokal im Browser. Die iPhone-App läuft auch unter
 // „localhost“ (capacitor://localhost), dort zählt nur der Schalter, sonst sähen alle den Entwickler-Bereich.
 function devMode(){try{const C=window.Capacitor, app=!!(C&&C.isNativePlatform&&C.isNativePlatform());
@@ -4230,8 +4243,12 @@ function bind(){
     const h=+($("#inH").value||0), m=+($("#inM").value||0);
     const min=clamp(h*60+m,0,1440);
     const apps={}; S.apps.forEach(a=>{const el=$("#app_"+a.id);if(el&&el.value!=="")apps[a.id]=clamp(+el.value,0,1440)});
+    const d=nextDay(), mood=MOOD_PICK; MOOD_PICK=0;
     closeDay(min,[],apps);
+    if(mood) moodSet(d,mood);
   };
+  document.querySelectorAll("[data-mood]").forEach(b=>b.onclick=()=>{const v=+b.dataset.mood; MOOD_PICK=MOOD_PICK===v?0:v;
+    document.querySelectorAll("[data-mood]").forEach(x=>{const on=+x.dataset.mood===MOOD_PICK; x.classList.toggle("on",on); x.setAttribute("aria-pressed",on)})});
   const tm=$("#tm"); if(tm) tm.onchange=()=>{S.testmode=tm.checked;devLast=null;save();
     // Beim Einschalten direkt zur Insel, damit man sieht, was die Testleiste bewirkt
     if(S.testmode){closeModal();tab="heute";render();window.scrollTo(0,0);toast("Testmodus an: Leiste unten")} else {render();if(tm.closest("#modalRoot"))settingsSheet()}};
@@ -4882,18 +4899,56 @@ function showPending(){
   if(ev.type==="kapsel"){const c=S.capsules.find(x=>x.id===ev.id);if(c&&plusActive()&&wrapDays(c.month)>=WRAP_MIN.m) return wrapSheet(c.month);   // Plus: Monatsrückblick als Story
     if(c) return capsuleSheet(c,true);return showPending()}
   if(ev.type==="boat"){
-    const crew=ev.crew?S.residents.find(x=>x.id===ev.crew):null;
+    const crew=ev.crew?S.residents.find(x=>x.id===ev.crew):null, j=ev.joint;
+    if(ev.sea>=2){   // zweimal trotzdem geöffnet: gekentert, keine Ehrlichkeitsfrage nötig
+      boatHonest(false,ev.dur,ev.crew,null,"",false,true); if(j) jointReport(j,false);
+      return sheet(`<div class="anim">${base(`<g class="bob"><path d="M214 140l30 6-4 8-28-4z" fill="#FF9C7A"/><path d="M226 142l10-22 6 24z" fill="#F3F1EA"/></g>`,false)}</div>
+        <p class="label" style="color:var(--coral)">Gekentert</p><h2>Der Fang ist über Bord</h2>
+        <p class="muted">Während der Fahrt hast du ${ev.sea}× eine gesperrte App trotzdem geöffnet. Beim ersten Mal geriet das Boot in Seenot, beim zweiten Mal ist es gekentert.${j?" Auch "+esc(j.name)+" kommt ohne Fang zurück.":""}</p>
+        ${saysHtml("bay","Alle sind heil an Land. Der Fisch nicht. Nächstes Mal halten wir zusammen durch, ja?")}
+        <button class="btn" data-ok>Zurück zur Insel</button>`);
+    }
     $("#modalRoot").innerHTML=`<div class="modal"><div class="sheet" role="dialog" aria-modal="true">
       <div class="anim">${base(boat(crew?[crew]:[],"sail-in"),false)}</div>
       <p class="label" style="color:var(--lilac)">Das Boot ist zurück</p><h2>${ev.dur} Minuten Fokus${ev.cat?": "+esc(focusCat(ev.cat)[1]):""}</h2>
+      ${ev.sea===1?`<p class="small" style="color:var(--amber)">⛵ Einmal Seenot: Du hast zwischendurch eine gesperrte App geöffnet. Das Boot hat es gerade noch zurück geschafft.</p>`:""}
+      ${j?`<p class="small" style="color:var(--lime)">Gemeinsame Fahrt mit ${esc(j.name)}: Den Fang gibt es, sobald klar ist, dass ihr beide durchgehalten habt.</p>`:""}
       ${ev.task?`<label class="check" for="boatDone" style="background:var(--ground);border-radius:14px;padding:10px 12px;align-items:flex-start"><input type="checkbox" id="boatDone"><span>Geschafft: <b>${esc(ev.task)}</b><br><span class="small muted">+${Math.round(ev.dur/5)} Punkte und +2 % Glück extra</span></span></label>`:""}
-      <p class="muted">${ev.left?"Du hast die App zwischendurch verlassen. ":""}Ehrlich gefragt: Hast du in der Zeit andere Apps benutzt?</p>
+      <p class="muted">${ev.sea?"Und abgesehen davon: Hast du in der Zeit andere Apps benutzt?":`${ev.left?"Du hast die App zwischendurch verlassen. ":""}Ehrlich gefragt: Hast du in der Zeit andere Apps benutzt?`}</p>
       <button class="btn" id="boatYes">Nein, Handy lag weg</button>
       <button class="btn ghost" id="boatNo">Doch, kurz</button></div></div>`;
     const dn=()=>{const c=$("#boatDone");return !!(c&&c.checked)};
-    $("#boatYes").onclick=()=>{boatHonest(true,ev.dur,ev.crew,ev.cat,ev.task,dn());closeModal();render();showPending()};
-    $("#boatNo").onclick=()=>{boatHonest(false,ev.dur,ev.crew);closeModal();render();showPending()};
+    $("#boatYes").onclick=()=>{if(j) jointWait(j,ev,dn()); else boatHonest(true,ev.dur,ev.crew,ev.cat,ev.task,dn());closeModal();render();showPending()};
+    $("#boatNo").onclick=()=>{boatHonest(false,ev.dur,ev.crew);if(j)jointReport(j,false);closeModal();render();showPending()};
     return;
+  }
+  if(ev.type==="boatInv"){
+    if(S.boat||ev.until-Date.now()<60000){S.jointSeen=(S.jointSeen||[]).concat([ev.id]).slice(-30); save(); return showPending()}
+    const left=Math.ceil((ev.until-Date.now())/60000);
+    sheet(`<div style="align-self:center">${avatarSvg(ev.avatar||"Ziege",64)}</div><p class="label" style="color:var(--lime);text-align:center">Gemeinsame Bootsfahrt</p>
+      <h2 style="text-align:center">${esc(ev.name)} lädt dich aufs Boot ein</h2>
+      <p class="muted">${esc(ev.name)} ist schon draußen, noch ${left} Minuten. Greift eine von euch zum Handy, kommen beide ohne Fang zurück. Haltet ihr durch, gibt es Doppelfang.</p>
+      <button class="btn" id="jYes">Mitfahren · ${left} min</button><button class="btn ghost" id="jNo">Diesmal nicht</button>`);
+    const seen=()=>{S.jointSeen=(S.jointSeen||[]).concat([ev.id]).slice(-30)};
+    $("#jNo").onclick=()=>{seen(); save(); closeModal(); render(); showPending()};
+    $("#jYes").onclick=()=>{seen(); closeModal();
+      const m=Math.ceil((ev.until-Date.now())/60000); if(m<1){save(); toast("Das Boot ist schon zurück."); return render()}
+      S.bSt={id:ev.id,st:"fahrt",at:Date.now()}; startBoat(m,"ruhe","",{id:ev.id,vs:ev.vs,name:ev.name}); stat("boot_gemeinsam_mit"); netSync()};
+    return;
+  }
+  if(ev.type==="jointEnd"){
+    const ok=ev.res==="ok", weg=ev.res==="weg";
+    return sheet(`<p class="label" style="color:${weg?"var(--coral)":"var(--lime)"}">Gemeinsame Bootsfahrt</p>
+      <h2>${ok?"Doppelfang mit "+esc(ev.name)+"!":weg?"Der Fang ist über Bord":esc(ev.name)+" ist nicht mitgefahren"}</h2>
+      <p class="muted">${ok?`Ihr habt beide durchgehalten. Dafür gibt es den vollen Fang und +${ev.bonus} Punkte extra.`:weg?`${esc(ev.name)} hat zwischendurch zum Handy gegriffen. Diesmal kommt ihr beide ohne Fang zurück.`:"Kein Problem: Dein Fang gehört ganz dir."}</p>
+      ${saysHtml(weg?"luc":"bay",ok?"Zwei Boote, null Handys. So sieht eine Insel aus, die zusammenhält.":weg?"Teamwork. Ihr seid zusammen untergegangen. Romantisch, irgendwie.":"Allein fischen ist auch schön. Nächstes Mal vielleicht zu zweit.")}
+      <button class="btn" data-ok>Zur Insel</button>`);
+  }
+  if(ev.type==="moodInsight"){
+    return sheet(`<p class="label" style="color:var(--amber)">Was Mr. Bay aufgefallen ist</p><h2>Weniger Handy, bessere Laune</h2>
+      <div class="mood-cmp"><div><b style="color:var(--lime)">${ev.g[0]} von ${ev.g[1]}</b><span>Tagen im Ziel warst du gut drauf</span></div><div><b style="color:var(--coral)">${ev.b[0]} von ${ev.b[1]}</b><span>Tagen über dem Ziel</span></div></div>
+      ${saysHtml("bay","Ich hab mitgezählt. An Tagen mit weniger Handy geht es dir besser. Ich sag ja nur. Und ich freu mich für dich.")}
+      <button class="btn" data-ok>Gut zu wissen</button>`);
   }
   if(ev.type==="welcome"){
     const g=ev.guard?S.residents.find(x=>x.id===ev.guard):null;
@@ -6235,16 +6290,77 @@ async function netSync(){
     const row={owner:N.uid,name:netName(),avatar:netAv(),avg:w.avg,days:w.days,good:w.good,streak:S.budgetStreak,world:curWorld().name,updated:Date.now()};
     row.duel=S.duel&&S.duel.wk===w.wk?S.duel.vs:null;                              // merge-Schreiben: null löscht ein altes Duell
     row.duelOff=S.duelOff&&S.duelOff.wk===w.wk?S.duelOff.vs:null;                  // abgebrochen oder abgelehnt
+    const bi=S.boatInv; row.bInv=bi&&bi.until>Date.now()?{id:bi.id,vs:bi.vs,until:bi.until,dur:bi.dur}:null;   // gemeinsame Bootsfahrt: Einladung
+    row.bSt=S.bSt&&Date.now()-S.bSt.at<JOINT_WAIT?{id:S.bSt.id,st:S.bSt.st}:null;                               // und der eigene Stand
     postsUpdate(); row.ev=S.posts.map(p=>Object.assign({},p));                         // Inselpost: eigene Meilensteine
     const co=S.cheerOut||{}; row.ch=Object.keys(co).filter(k=>co[k].d>=addDays(today(),-7)).slice(0,20).map(k=>({p:k,k:co[k].k,e:co[k].e,d:co[k].d}));
     await N.set("players/"+o.pid,{owner:N.uid,name:row.name,avatar:row.avatar,world:row.world,updated:row.updated});
     await N.set("weeks/"+w.wk+"/ranks/"+o.pid,row);
-    if(o.pub&&w.avg!=null&&w.days>=3){const pub=Object.assign({},row);delete pub.duel;delete pub.duelOff;delete pub.ev;delete pub.ch;await N.set("weeks/"+w.wk+"/public/"+o.pid,pub)}
+    if(o.pub&&w.avg!=null&&w.days>=3){const pub=Object.assign({},row);delete pub.duel;delete pub.duelOff;delete pub.ev;delete pub.ch;delete pub.bInv;delete pub.bSt;await N.set("weeks/"+w.wk+"/public/"+o.pid,pub)}
     else await N.del("weeks/"+w.wk+"/public/"+o.pid).catch(()=>{});
     await netPullFriends();
     await duelCheck();
+    await jointNetCheck(true);
   }catch(e){}
 }
+/* ---------- Gemeinsame Bootsfahrt mit Freund:innen ----------
+   Läuft über die eigene Wochenzeile (weeks/…/ranks/…): bInv = Einladung {id, vs, until, dur}, bSt = eigener Stand {id, st}
+   mit st = fahrt | ok | weg. Greift eine Seite zum Handy, kommen beide ohne Fang zurück; schaffen es beide, gibt es Doppelfang.
+   Fährt die andere Seite nicht mit oder meldet sich 12 Stunden nicht, gibt es den normalen Fang. */
+const JOINT_WAIT=12*3600000;
+function jointSheet(r){
+  sheet(`<p class="label" style="color:var(--lime)">Gemeinsame Bootsfahrt</p><h2>Mit ${esc(r.name||"?")} rausfahren</h2>
+    <p class="muted">Ihr fahrt gleichzeitig raus. Greift eine von euch zum Handy, kommen beide ohne Fang zurück. Haltet ihr beide durch, gibt es Doppelfang.</p>
+    <div class="boat-pick">${[15,25,45,60].map(m=>`<button class="btn secondary" data-jdur="${m}">${m} min</button>`).join("")}</div>
+    <p class="small muted">${esc(r.name||"?")} sieht die Einladung beim nächsten Öffnen von OffLand. Sag am besten kurz Bescheid.</p>
+    <button class="btn ghost" data-ok>Abbrechen</button>`,
+    ()=>document.querySelectorAll("#modalRoot [data-jdur]").forEach(b=>b.onclick=()=>{closeModal();jointStart(r,+b.dataset.jdur)}));
+}
+function jointStart(r,dur){
+  const id=rid().slice(0,10), name=r.name||"?";
+  S.boatInv={id,vs:r.id,name,dur,until:Date.now()+dur*60000}; S.bSt={id,st:"fahrt",at:Date.now()};
+  startBoat(dur,"ruhe","",{id,vs:r.id,name}); stat("boot_gemeinsam");
+  netSync(); toast("Leinen los! Die Einladung an "+name+" ist raus.");
+}
+function jointReport(j,ok){S.bSt={id:j.id,st:ok?"ok":"weg",at:Date.now()}; save(); netSync()}
+function jointWait(j,ev,done){
+  S.jointPend=(S.jointPend||[]).concat([{id:j.id,vs:j.vs,name:j.name,dur:ev.dur,crew:ev.crew,cat:ev.cat,task:ev.task,done:!!done,at:Date.now()}]);
+  log("Das Boot wartet am Steg auf "+j.name+". Den Fang gibt es, sobald ihr beide zurück seid.","info");
+  jointReport(j,true);
+}
+function jointSettle(p,st){
+  S.jointPend=(S.jointPend||[]).filter(x=>x.id!==p.id);
+  if(st==="weg"){log(p.name+" hat zum Handy gegriffen. Euer gemeinsamer Fang ist über Bord.","bad"); S.pending.push({type:"jointEnd",name:p.name,res:"weg"}); return}
+  boatHonest(true,p.dur,p.crew,p.cat,p.task,p.done);
+  if(st==="ok"){const bonus=Math.round(p.dur/2); S.points+=bonus; S.fish+=Math.max(1,Math.round(p.dur/10));
+    log("Doppelfang mit "+p.name+": +"+bonus+" Punkte extra.","good"); S.pending.push({type:"jointEnd",name:p.name,res:"ok",bonus}); return}
+  S.pending.push({type:"jointEnd",name:p.name,res:"solo"});
+}
+let jointAt=0;
+async function jointNetCheck(force){
+  if(!netOn()||(!force&&Date.now()-jointAt<20000)) return;
+  jointAt=Date.now();
+  try{
+    const N=await netInit(), me=S.online.pid, wk=isoWeek(today());
+    const fr=await N.list("players/"+me+"/friends");
+    const rows=(await Promise.all(fr.map(async f=>{const r=await N.get("weeks/"+wk+"/ranks/"+f.id).catch(()=>null); return r?Object.assign({id:f.id},r):null}))).filter(Boolean);
+    let ch=false;
+    for(const p of (S.jointPend||[]).slice()){
+      const r=rows.find(x=>x.id===p.vs), st=r&&r.bSt&&r.bSt.id===p.id?r.bSt.st:null;
+      if(st==="ok"||st==="weg") {jointSettle(p,st); ch=true}
+      else if((!st&&Date.now()-p.at>10*60000)||Date.now()-p.at>JOINT_WAIT) {jointSettle(p,null); ch=true}   // nie mitgefahren oder meldet sich nicht
+    }
+    const seen=S.jointSeen||[];
+    for(const r of rows){
+      const inv=r.bInv; if(!inv||inv.vs!==me||seen.includes(inv.id)||S.boat||inv.until-Date.now()<5*60000) continue;
+      if(S.pending.some(e=>e.type==="boatInv"&&e.id===inv.id)) continue;
+      S.pending.push({type:"boatInv",id:inv.id,vs:r.id,name:r.name||"?",avatar:r.avatar||"Ziege",until:inv.until,dur:inv.dur}); ch=true;
+    }
+    if(ch){save(); render(); showPending()}
+  }catch(e){}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACC&&S&&S.setup) jointNetCheck()});
+setInterval(()=>{if(ACC&&S&&S.jointPend&&S.jointPend.length&&!document.hidden) jointNetCheck()},60000);
 /* neue Freund:innen (z. B. wer uns per Code hinzugefügt hat) übernehmen */
 async function netPullFriends(){
   const N=await netInit(); const fr=await N.list("players/"+S.online.pid+"/friends");
@@ -6477,10 +6593,11 @@ function friendSheet(r){
   sheet(`<div style="align-self:center">${avatarSvg(r.avatar||"Ziege",76)}</div><p class="label" style="color:var(--lime);text-align:center">${esc(r.world||"")}</p><h2 style="text-align:center">${esc(self?"Du":r.name||"?")}</h2>
     <div class="row zt-chips"><div class="cp"><i>Ø diese Woche</i><b>${r.avg!=null?hm(r.avg):"–"}</b></div><div class="cp"><i>Im Ziel</i><b>${r.good||0} von ${r.days||0}</b></div><div class="cp"><i>Serie</i><b style="color:var(--amber)">${r.streak||0}</b></div></div>
     ${last&&!self?`<p class="muted" style="text-align:center">Zuletzt: ${esc(r.name||"?")} ${postText(last)}</p>`:""}
-    ${self?"":`<button class="btn" id="fsCheer">👏 Anfeuern</button>${!dw&&!off?`<button class="btn secondary" id="fsDuel">⚔️ Zum Duell herausfordern</button>`:""}`}
+    ${self?"":`<button class="btn" id="fsCheer">👏 Anfeuern</button>${S.boat?"":`<button class="btn secondary" id="fsBoat">⛵ Gemeinsam rausfahren</button>`}${!dw&&!off?`<button class="btn secondary" id="fsDuel">⚔️ Zum Duell herausfordern</button>`:""}`}
     <button class="btn ghost" data-ok>Schließen</button>`);
   const c=$("#fsCheer"); if(c) c.onclick=()=>{closeModal();cheer(r.id,last?postKey(last):"hi","👏")};
   const d=$("#fsDuel"); if(d) d.onclick=()=>{closeModal();duelChallenge(r)};
+  const jb=$("#fsBoat"); if(jb) jb.onclick=()=>{closeModal();jointSheet(r)};
 }
 function bindFriendsUi(R){
   document.querySelectorAll("#frStories [data-story], #postBox [data-story]").forEach(b=>b.onclick=()=>{const r=R.friends.find(x=>x.id===b.dataset.story||(b.dataset.story==="me"&&x.id===S.online.pid)); if(r) friendSheet(r)});
@@ -6948,9 +7065,34 @@ function morningSheet(ev,scene){
     ${scene}
     <div class="ms-big"><b style="color:${good?"var(--lime)":"var(--coral)"}">${hm(ev.min)}</b><span>${dayLabel(ev.day)} am Handy · ${hm(diff)} ${good?"unter":"über"} dem Ziel</span></div>
     <ul class="ms-list">${items.map(([i,x])=>`<li><i aria-hidden="true">${i}</i><span>${x}</span></li>`).join("")}</ul>
+    ${(S.moods||{})[ev.day]?"":moodRow("Wie war "+(dayLabel(ev.day)==="Gestern"?"gestern":dayLabel(ev.day))+" für dich?","data-mmood",0)}
     ${saysHtml("bay",good?"Schön, dass du da bist. Jetzt aber raus in den Tag, wir kommen klar.":"Gestern war viel Handy. Heute machen wir es besser, ja? Und jetzt raus mit dir.")}
-    <button class="btn" data-ok id="msOk">Danke für die schnelle Übersicht</button>`);
+    <button class="btn" data-ok id="msOk">Danke für die schnelle Übersicht</button>`,
+    ()=>document.querySelectorAll("#modalRoot [data-mmood]").forEach(b=>b.onclick=()=>{moodSet(ev.day,+b.dataset.mmood);
+      document.querySelectorAll("#modalRoot [data-mmood]").forEach(x=>{const on=x===b; x.classList.toggle("on",on); x.setAttribute("aria-pressed",on)})}));
   PEND_BUDGET=0;   // weitere Neuigkeiten beim nächsten Besuch, Entscheidungen (Joker, Vorhaben …) gleich
+}
+/* Stimmung: ein Tipp beim Eintragen (oder morgens in der Zusammenfassung). Nach ein paar Wochen zeigt Mr. Bay,
+   ob es an Tagen im Ziel öfter gut lief. Gespeichert nur auf dem Gerät: S.moods = {Tag: 1 mies, 2 geht so, 3 gut} */
+const MOODS=[[1,"😕","Eher mies"],[2,"😐","Geht so"],[3,"😊","Gut"]];
+let MOOD_PICK=0;
+function moodRow(q,attr,cur){
+  return `<div class="mood-row"><span class="small muted">${q} <span style="font-weight:500">(freiwillig)</span></span>
+    <div class="mood-b" role="group" aria-label="${q}">${MOODS.map(([v,e,n])=>`<button type="button" ${attr}="${v}" class="${cur===v?"on":""}" aria-pressed="${cur===v}" aria-label="${n}" title="${n}">${e}</button>`).join("")}</div></div>`;
+}
+function moodSet(day,v){
+  S.moods=S.moods||{}; S.moods[day]=v;
+  const old=addDays(today(),-120); for(const k in S.moods) if(k<old) delete S.moods[k];
+  stat("stimmung_"+v); moodCheck(); save();
+}
+function moodCheck(){
+  if(S.moodSeen&&S.moodSeen>addDays(today(),-21)) return;   // höchstens alle drei Wochen
+  const M=S.moods||{}, ds=S.days.slice(-60).filter(d=>M[d.day]);
+  const g=ds.filter(d=>d.min<=S.budget), b=ds.filter(d=>d.min>S.budget);
+  if(g.length<4||b.length<3) return;
+  const hg=g.filter(d=>M[d.day]===3).length, hb=b.filter(d=>M[d.day]===3).length;
+  if(hg/g.length-hb/b.length<.2) return;                     // nur zeigen, wenn es wirklich einen Unterschied gibt
+  S.moodSeen=today(); S.pending.push({type:"moodInsight",g:[hg,g.length],b:[hb,b.length]});
 }
 /* Kurz rein, kurz raus: Besuche bis 3 Minuten bringen Punkte (höchstens 5 am Tag). Nach 5 Minuten fragt Lucifer, ob du nicht gehen willst. */
 const KB_MAX=3*60000, KB_DAY=5, KB_PTS=2, LUC_AFTER=5*60000;
@@ -7035,9 +7177,12 @@ Object.assign(ST_SIM,{
   async shieldFocus(){return {}},
   async shieldInfo(){},
   async shieldStats({day}={}){const d=day||today(), t=(S.shield&&S.shield.simDay===d&&S.shield.simCnt)||{res:0,open:0};
-    return {day:d,resisted:t.res,opened:t.open,mode:(S.shield&&S.shield.mode)||"off",unlock:(S.shield&&S.shield.unlock)||5,count:((S.shield&&S.shield.sim)||[]).length}}
+    const u=(S.shield&&S.shield.unlock)||5;
+    return {day:d,resisted:t.res,opened:t.open,mode:(S.shield&&S.shield.mode)||"off",unlock:u,next:shNextUnlock(u,t.open),boatBreaks:(S.boat&&S.boat.simSea)||0,count:((S.shield&&S.shield.sim)||[]).length}}
 });
 function shieldSimCount(kind){const d=today(); S.shield=S.shield||{}; if(S.shield.simDay!==d){S.shield.simDay=d;S.shield.simCnt={res:0,open:0}} S.shield.simCnt[kind]++; save()}
+/* Jede weitere Freigabe am Tag wird kürzer (wie IslandShield.unlockFor): volle Zeit, zwei Drittel, ein Drittel */
+const shNextUnlock=(u,n)=>Math.max(1,Math.round(u*[1,2/3,1/3][Math.min(Math.max(n||0,0),2)]));
 let shieldStatsCache=null, shieldStatsAt=0;
 async function shieldRefresh(force){
   if(!ST||!ST.shieldStats||!S.shield||!S.shield.mode||S.shield.mode==="off") return null;
@@ -7104,14 +7249,14 @@ function shieldIntroSheet(){
 }
 async function shieldPreview(){
   let st={resisted:0,opened:0}; try{if(ST.shieldStats) st=(await ST.shieldStats({}))||st}catch(e){}
-  const m=shieldMsg(st.resisted||0,st.opened||0), mins=(S.shield&&S.shield.unlock)||5;
+  const m=shieldMsg(st.resisted||0,st.opened||0), mins=st.next||shNextUnlock((S.shield&&S.shield.unlock)||5,st.opened||0), sea=!!S.boat;
   const d=document.createElement("div"); d.className="shield-prev"; d.setAttribute("role","dialog"); d.setAttribute("aria-modal","true");
   d.innerHTML=`<p class="shield-tag">Vorschau · so erscheint es beim Öffnen von Instagram</p>${shieldIcon(m.who)}<h2>${esc(m.title)}</h2><p>${esc(m.sub)}</p><div class="grow"></div>
-    <button class="btn" data-sh="res">App schließen</button><button class="shield-sec" data-sh="open">Trotzdem öffnen · ${mins} Min.</button>`;
+    <button class="btn" data-sh="res">App schließen</button><button class="shield-sec" data-sh="open">${sea?"Trotzdem öffnen · Boot in Seenot":`Trotzdem öffnen · ${mins} Min.`}</button>`;
   document.body.appendChild(d); d.querySelector("[data-sh=res]").focus();
   d.querySelectorAll("[data-sh]").forEach(b=>b.onclick=()=>{const k=b.dataset.sh; d.remove();
-    if(ST===ST_SIM){shieldSimCount(k)}
-    toast(k==="res"?shieldThanks((st.resisted||0)+1,m.who):`Lucifer: Okay, ${mins} Minuten. Ich stell die Uhr.`);
+    if(ST===ST_SIM){shieldSimCount(k); if(k==="open"&&S.boat){S.boat.simSea=(S.boat.simSea||0)+1; save()}}
+    toast(k==="res"?shieldThanks((st.resisted||0)+1,m.who):sea?"Mr. Bay: Seenot! Noch einmal, und der Fang geht über Bord.":`Lucifer: Okay, ${mins} Minuten. Ich stell die Uhr.`);
     if(ST===ST_SIM) shieldRefresh(true).then(()=>{if($("#shieldCard"))settingsSheet()});
   });
 }
@@ -7141,7 +7286,8 @@ function shieldCard(){
       <button type="button" class="iconbtn" data-shdel="${i}" aria-label="Zeitplan ${i+1} löschen">✕</button></div>`).join("")||`<p class="small muted">Noch kein Zeitplan.</p>`}
       ${shWins().length<4?`<div class="row" style="flex-wrap:wrap;gap:6px">${SHIELD_PRESETS.map(([n,a,b],i)=>`<button type="button" class="chip" data-shadd="${i}">+ ${n} ${hhmm(a)}–${b===1440?"24:00":hhmm(b)}</button>`).join("")}</div>`:""}</div>`:""}
     ${mode!=="off"?`<p class="small muted" style="margin-top:10px">„Trotzdem öffnen“ gibt frei für</p>
-    <div class="seg" role="radiogroup" aria-label="Freigabe">${[1,5,15].map(m=>`<button type="button" class="seg-b${(sh.unlock||5)===m?" on":""}" data-shunlock="${m}" aria-pressed="${(sh.unlock||5)===m}">${m} min</button>`).join("")}</div>`:""}
+    <div class="seg" role="radiogroup" aria-label="Freigabe">${[1,5,15].map(m=>`<button type="button" class="seg-b${(sh.unlock||5)===m?" on":""}" data-shunlock="${m}" aria-pressed="${(sh.unlock||5)===m}">${m} min</button>`).join("")}</div>
+    <p class="small muted" id="shShrink">${(sh.unlock||5)>1?`Jedes weitere Mal am Tag wird es kürzer: ${[0,1,2].map(n=>shNextUnlock(sh.unlock||5,n)).filter((v,i,a)=>a.indexOf(v)===i).join(" → ")} Min. `:""}Während der Fokus-Bootsfahrt bleiben die Apps gesperrt. Öffnest du trotzdem, gerät das Boot in Seenot.</p>`:""}
     ${st&&(st.resisted||st.opened)?`<p class="small" style="margin-top:10px">Heute <b style="color:var(--lime)">${st.resisted}× widerstanden</b> · ${st.opened}× trotzdem geöffnet</p>`:""}
     <button class="btn ghost set-b" id="shPrev" style="margin-top:10px;width:100%">Vorschau ansehen</button>`}
   </div>`;

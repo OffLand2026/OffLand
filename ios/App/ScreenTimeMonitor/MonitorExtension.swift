@@ -11,7 +11,7 @@ class MonitorExtension: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
         if activity == IslandShield.evening || IslandShield.isWindow(activity) { IslandShield.refresh(Date().addingTimeInterval(30)); return }
-        if activity == IslandShield.relock { return }
+        if activity == IslandShield.relock || activity == IslandShield.boat { return }
         let key = "st_" + MonitorExtension.dayKey(Date())
         if defaults?.object(forKey: key) == nil { defaults?.set(0, forKey: key) }
     }
@@ -24,6 +24,9 @@ class MonitorExtension: DeviceActivityMonitor {
         } else if activity == IslandShield.relock {
             IslandShield.endUnlock()   // Zeitplan der Freigabe ist um: spätestens jetzt wieder schützen
             IslandShield.refresh()
+        } else if activity == IslandShield.boat {
+            // Bootsfahrt vorbei: Schutz zurück auf den normalen Modus (auch wenn OffLand geschlossen ist)
+            IslandShield.refresh(Date().addingTimeInterval(5))
         } else if IslandShield.isWindow(activity) {
             // Zeitfenster vorbei: Schutz aus, außer ein anderes Fenster läuft gerade
             IslandShield.refresh(Date().addingTimeInterval(30))
