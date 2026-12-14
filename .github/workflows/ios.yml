@@ -51,7 +51,9 @@ defaults:
 jobs:
   build:
     name: Bauen (ohne Signatur)
-    runs-on: macos-26
+    # Beim TestFlight-Lauf baut der Upload-Job selbst: so braucht der Lauf nur einen Mac statt zwei
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.testflight) }}
+    runs-on: macos-15   # macos-26 hat oft keine freien Runner; macos-15 bringt Xcode 26 ebenfalls mit
     steps:
       - uses: actions/checkout@v4
       - name: Xcode 26 auswählen
@@ -78,8 +80,7 @@ jobs:
   testflight:
     name: Nach TestFlight hochladen
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
-    needs: build
-    runs-on: macos-26
+    runs-on: macos-15
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
