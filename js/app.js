@@ -492,7 +492,8 @@ function newGame(){
 }
 function migrate(st){
   // Verwandlung Smombie → Mensch: alte Spielstände bekommen eine Stufe passend zum Inselglück
-  (st.residents||[]).forEach(r=>{if(r.kind==="mensch"&&r.lv==null){const g=st.glueck||60;r.lv=r.phone?1:g>=80?4:g>=60?3:g>=40?2:1}});
+  // Erst Smombie, dann Gefühle: wer nicht am Handy hängt, ist angekommen und zeigt ab jetzt Gesichter statt Schatten
+  (st.residents||[]).forEach(r=>{if(r.kind==="mensch"&&r.home==null){if(r.phone)r.lv=0;else{r.home=true;r.lv=4}}});
   if(!st.postcards)st.postcards=[];
   if(st.pending)st.pending=st.pending.filter(e=>e.type!=="standup"); delete st.standup; delete st.lucHumor; delete st.lucSound;   // Lucifers Witz des Tages gibt es nicht mehr
   if(st.points==null)st.points=0; if(!st.items)st.items=[]; if(!st.sun)st.sun=0;
@@ -572,17 +573,23 @@ function capacity(){
   return c;
 }
 const has=b=>S.built.includes(b);
-/* Verwandlung: 0 Smombie (am Handy) · 1 Schatten · 2 schaut auf · 3 fast zurück · 4 Mensch */
-const LV_NAMES=["Smombie","Schatten","schaut auf","fast zurück","strahlt"];
-// Höchste Stufe hängt am Inselglück: ganz Mensch (und Jubel) erst ab 80 %
-function lvCap(){const g=typeof S!=="undefined"&&S?S.glueck:100;return g>=80?4:g>=60?3:g>=40?2:1}
+/* Ankommen: 0 Smombie (am Handy) · 1 Schatten · 2 schaut auf · 4 angekommen.
+   Neue Bewohner bringen das Handy vom Festland mit und kommen mit jedem guten Tag ein Stück an.
+   Wer angekommen ist, bleibt in Farbe und zeigt danach Gefühle (moodOf), nie wieder Schatten. */
+const LV_NAMES=["Smombie","Schatten","schaut auf","schaut auf","angekommen"];
 function lvOf(r){
   if(!r||r.kind!=="mensch") return 4;
   if(r.phone) return 0;
-  if(r.lvFull) return 4;   // Editor-Vorschau
-  const st=stage(r), v=Math.min(r.lv==null?4:r.lv,lvCap());
-  return st==="baby"?4:st==="kind"?Math.max(2,v):Math.max(1,Math.min(4,v));
+  if(r.lvFull||r.home||r.lv==null) return 4;   // lvFull: Editor-Vorschau
+  const st=stage(r); if(st==="baby"||st==="kind") return 4;
+  return Math.max(1,Math.min(4,r.lv));
 }
+// Noch so viele gute Tage, bis jemand angekommen ist
+const arrLeft=r=>r.phone?3:lvOf(r)>=4?0:r.lv>=2?1:2;
+/* Gefühle nach Inselglück: 4 strahlt · 3 zufrieden · 2 müde · 1 traurig · 0 zieht sich zurück */
+const MOOD_NAMES=["zieht sich zurück","traurig","müde","zufrieden","strahlt"];
+function moodOf(r){if(r&&r.md!=null) return r.md; if(r&&r.lvFull) return 3;   // Umkleide und Szenen: freundlich, nicht vom Inselglück abhängig
+  const g=typeof S!=="undefined"&&S?S.glueck:70; return g>=80?4:g>=60?3:g>=40?2:g>=20?1:0}
 function mood(){return S.glueck>=80?["aufblühend","good"]:S.glueck>=40?["zufrieden","ok"]:["unglücklich","bad"]}
 function savedTotal(){return S.days.reduce((a,d)=>a+Math.max(0,S.baseline-d.min),0)}
 function nextDay(){return S.lastDay?addDays(S.lastDay,1):today()}
@@ -609,7 +616,7 @@ function arrival(){
   const used=S.residents.map(r=>r.name);
   if(isHuman){
     const single=here().find(r=>r.kind==="mensch"&&!r.pair);
-    const r={id:uid(),name:freeName(HUMAN_NAMES,used),kind:"mensch",art:"Mensch",pair:null,status:"da",ret:0,born:S.dayCount,job:pickJob(),trait:pick(TRAITS).id,phone:Math.random()<1/3,lv:S.glueck>80?2:1};   // vom Festland kommen alle als Schatten, eine sehr glückliche Insel färbt schneller ab   // jeder Dritte bringt sein Handy vom Festland mit
+    const r={id:uid(),name:freeName(HUMAN_NAMES,used),kind:"mensch",art:"Mensch",pair:null,status:"da",ret:0,born:S.dayCount,job:pickJob(),trait:pick(TRAITS).id,phone:true,lv:0};   // alle bringen das Handy vom Festland mit: drei gute Tage, dann sind sie angekommen
     if(single&&Math.random()<.5){r.pair=single.id;single.pair=r.id;r.pairSince=single.pairSince=S.dayCount}
     else{const pal=adults().filter(x=>x.id!==r.id); if(pal.length) addRel(r.id,pick(pal).id,25)}
     S.residents.push(r); S.pending.push({type:"arrival",id:r.id,partner:single?single.id:null});
@@ -1596,19 +1603,14 @@ function closeDay(min,quests,appMin){
   if(repaired) log("Reparatur geschafft: "+repaired+" % Glück vom schlechten Tag zurückgeholt.","good");
   if(dreamt) log("Gute-Nacht-Ritual: +15 Traumpunkte.","good");
   monsters.forEach(id=>{const a=S.apps.find(x=>x.id===id);const n=monName(a);log(n.charAt(0).toUpperCase()+n.slice(1)+" ist aufgetaucht: "+a.name+" lag über "+hm(a.limit)+".","bad")});
-  let freed=null, hooked=null;
-  const onPhone=here().filter(r=>r.kind==="mensch"&&r.phone);
-  if(diff>=0&&onPhone.length){freed=pick(onPhone);freed.phone=false;S.freed=(S.freed||0)+1;log(freed.name+" hat das Handy weggelegt und redet wieder mit allen.","good");chron([freed.id],freed.name+" hat das Handy weggelegt.");if(S.wish&&S.wish.type==="frei") fulfillWish()}
-  else if(diff<0){const c=here().filter(r=>r.kind==="mensch"&&!r.phone&&stage(r)!=="baby"&&stage(r)!=="kind");if(c.length&&Math.random()<.5){hooked=pick(c);hooked.phone=true;hooked.lv=0;log(hooked.name+" hängt wieder am Handy.","bad")}}
-  // Verwandlung: gute Tage bringen Farbe zurück, schlechte nehmen sie
-  const back=[];
-  here().filter(r=>r.kind==="mensch").forEach(r=>{const st=stage(r); if(st==="baby") return;
-    const v=r.lv==null?4:r.lv, lo=st==="kind"?2:1;
-    const cap=Math.max(lo,lvCap()), was=Math.min(v,cap);
-    if(diff>=0){r.lv=Math.min(cap,was+1); if(was<4&&r.lv===4&&!r.phone){r.lvUp=S.dayCount;back.push(r.name)}}
-    else r.lv=Math.max(lo,was-1);
+  // Ankommen: jeder gute Tag bringt Neue ein Stück weiter, schlechte Tage halten nur auf und werfen nie zurück
+  let freed=null, hooked=null; const back=[];
+  if(diff>=0) here().filter(r=>r.kind==="mensch"&&lvOf(r)<4).forEach(r=>{
+    if(r.phone){r.phone=false;r.lv=1;S.freed=(S.freed||0)+1;log(r.name+" hat das Handy weggelegt und schaut sich zum ersten Mal um.","good");chron([r.id],r.name+" hat das Handy weggelegt.");if(!freed){freed=r;if(S.wish&&S.wish.type==="frei") fulfillWish()}}
+    else if(r.lv<2) r.lv=2;
+    else {r.lv=4;r.home=true;r.lvUp=S.dayCount;back.push(r.name);chron([r.id],r.name+" ist angekommen.")}
   });
-  if(back.length) log(nameList(back)+" "+(back.length>1?"sind":"ist")+" wieder ganz Mensch. Die Farbe ist zurück!","good");
+  if(back.length) log(nameList(back)+" "+(back.length>1?"sind":"ist")+" angekommen. Das Handy bleibt jetzt in der Schublade.","good");
   if(!S.testmode) S.pending.push({type:"day",day,min,before,after:S.glueck,saved,pts,sunny,repaired,dreamt,monsters,joker:0,freed:freed&&freed.name,hooked:hooked&&hooked.name});
   if(!S.testmode) S.pending.push({type:"planAsk",day,good:diff>=0});
   if(!S.testmode&&parse(day).getDay()===0&&S.days.filter(d=>isoWeek(d.day)===isoWeek(day)).length>=2){S.pending.push({type:"week",wk:isoWeek(day)});S.weekReady={wk:isoWeek(day),until:addDays(day,3)}}
@@ -1894,7 +1896,7 @@ function figure(r,x,y){
     const hat=L.acc.some(a=>HAT_ACC.includes(a)), hatY=hat?Math.min(...L.acc.filter(a=>HAT_CLIP[a]!=null).map(a=>HAT_CLIP[a])):0, hid="hatclip"+String(-hatY).replace(".","_"), hcl=hat?`<clipPath id="${hid}"><rect x="-20" y="${hatY}" width="40" height="40"/></clipPath>`:"";
     const hair=hat?{back:hcl+(hair0.back?`<g clip-path="url(#${hid})">${hair0.back}</g>`:""),front:hair0.front?`<g clip-path="url(#${hid})">${hair0.front}</g>`:""}:hair0;
     if(r.sick) return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (krank: ${esc(r.sick.kind)})</title><rect x="-9" y="-6" width="18" height="6" rx="2" fill="#8A5A3B"/><rect x="-8" y="-9" width="16" height="5" rx="2" fill="#9CC8EE"/><circle cx="-6" cy="-10" r="4" fill="${L.skin}"/><path d="M-9.6 -11a4 4 0 0 1 6.6-2.6" stroke="${L.hair}" stroke-width="2" fill="none"/><path d="M-7.4 -10.4h1.2M-5 -10.4h1.2" stroke="#14151F" stroke-width=".6"/><circle cx="-8" cy="-9" r="1" fill="#E5484D" opacity=".7"/><text x="2" y="-12" font-size="6" fill="#F3F1EA" font-family="Manrope, sans-serif">z</text></g>`;
-    const sad=typeof S!=="undefined"&&S.glueck<40, t=lvOf(r);
+    const t=lvOf(r), md=moodOf(r), sad=md<=1;
     if(st==="baby") return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (Baby)</title>
       <ellipse cx="0" cy="-5" rx="5.6" ry="5.4" fill="${L.shirt}"/><path d="M-3.4 -1v1.4M3.4 -1v1.4" stroke="${L.skin}" stroke-width="2.4" stroke-linecap="round"/>
       <circle cx="0" cy="-14" r="5.4" fill="${L.skin}"/><path d="M-1 -19.2q1-2.4 2.6-1.6q-1.6.2-1.4 1.8" stroke="${L.hair}" stroke-width="1" fill="none" stroke-linecap="round"/>
@@ -1905,7 +1907,7 @@ function figure(r,x,y){
       // Erwachsene im Stil "Schattenwesen × aufrichtender Zombie": Glockenkörper, kurze Beine, großer Kopf.
       // Je weiter weg vom Menschsein, desto gebückter, dunkler und schattiger.
       const alt=st==="alt", sd=shadeC(L.shirt,.82), brow=shadeC(alt?"#8A8780":L.hair,.7);
-      const tilt=[7,4,2,0,0][t], lean=[18,11,5,1,0][t], drop=[3,2,1,0,0][t];
+      const tilt=[7,4,2,0,0][t], lean=t<4?[18,11,5,1][t]:md===0?7:md===1?3:0, drop=t<4?[3,2,1,0][t]:md===0?1:0;
       const cheer=t===4&&(r.cheer||(typeof S!=="undefined"&&S&&S.glueck>=100&&!r.lvFull));   // Arme hoch nur bei 100 % Inselglück
       const hd=`translate(${(lean*.16).toFixed(2)} ${drop}) rotate(${lean} 0 -13) translate(0 -20) scale(1.24) translate(0 16)`;
       const body=`M-6.4 0q0-13 6.4-13.4q6.4.4 6.4 13.4z`;
@@ -1913,11 +1915,22 @@ function figure(r,x,y){
         :cheer?`<path d="M-5.6 -10l-4.4-6M5.6 -10l4.4-6" stroke="${sd}" stroke-width="2.3" stroke-linecap="round"/><circle cx="-10.4" cy="-16.6" r="1.2" fill="${L.skin}"/><circle cx="10.4" cy="-16.6" r="1.2" fill="${L.skin}"/>`
         :`<path d="M-5.6 -10q-1.6 ${Math.max(1,4-t)} -1 ${Math.max(4,7-t)}M5.6 -10q1.6 ${Math.max(1,4-t)} 1 ${Math.max(4,7-t)}" stroke="${sd}" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="-6.6" cy="${-10+Math.max(4,7-t)}" r="1.05" fill="${L.skin}"/><circle cx="6.6" cy="${-10+Math.max(4,7-t)}" r="1.05" fill="${L.skin}"/>`;
       const head=`${hair.back}<circle cx="0" cy="-16" r="5" fill="${L.skin}"/>${hair.front}`;
+      // Angekommen: das Gesicht zeigt, wie es der Insel geht (strahlt, zufrieden, müde, traurig, zieht sich zurück)
+      const eyesOpen=`<circle cx="-1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="-1.55" cy="-16.55" r=".23" fill="#fff"/><circle cx="2.05" cy="-16.55" r=".23" fill="#fff"/>`;
+      const ln=(d,c="#14151F",w=.55)=>`<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round"/>`;
+      const eyesM=md===4?ln("M-2.6 -16.1q.8-1.1 1.6 0M1 -16.1q.8-1.1 1.6 0")
+        :md===2?`<ellipse cx="-1.8" cy="-16.1" rx=".7" ry=".42" fill="#14151F"/><ellipse cx="1.8" cy="-16.1" rx=".7" ry=".42" fill="#14151F"/>${ln("M-2.7 -16.55h1.8M.9 -16.55h1.8","#14151F",.45)}`
+        :md===0?ln("M-2.6 -16.2q.8.8 1.6 0M1 -16.2q.8.8 1.6 0"):eyesOpen;
+      const browM=sad?ln("M-2.8 -18l1.5-.6M2.8 -18l-1.5-.6",brow,.5):ln("M-2.7 -18.1l1.5-.25M1.2 -18.35l1.5.25",brow,.5);
+      const mouthM=sad?ln("M-1.3 -13.2q1.3-.9 2.6 0","#5A3A2A",.6):md===2?ln("M-1 -13.5h2","#5A3A2A",.55)
+        :`<path d="M-1.45 -14q1.45 ${cheer||md===4?1.6:1.1} 2.9 0" stroke="#5A3A2A" stroke-width=".6" fill="${cheer||md===4?"#7A2032":"none"}" stroke-linecap="round"/>`;
+      const tears=sad?`<path d="M-3.3 -15q-.55.9-.02 1.3q.55-.4.02-1.3z" fill="#8FE3FF"/>${md===0?`<path d="M3.3 -15q-.55.9-.02 1.3q.55-.4.02-1.3z" fill="#8FE3FF"/>`:""}`:"";
       const face=t<=2?(t===2?`<path d="M-1.2 -13.1h2.4" stroke="#2A1E1A" stroke-width=".5" stroke-linecap="round"/>`:"")
-        :`<circle cx="-1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="-1.55" cy="-16.55" r=".23" fill="#fff"/><circle cx="2.05" cy="-16.55" r=".23" fill="#fff"/>
-          ${sad?`<path d="M-2.8 -18.4l1.5.5M2.8 -18.4l-1.5.5" stroke="${brow}" stroke-width=".5" stroke-linecap="round"/>`:`<path d="M-2.7 -18.1l1.5-.25M1.2 -18.35l1.5.25" stroke="${brow}" stroke-width=".5" stroke-linecap="round"/>`}
-          <circle cx="-3.2" cy="-14" r=".9" fill="#FF9C7A" opacity=".5"/><circle cx="3.2" cy="-14" r=".9" fill="#FF9C7A" opacity=".5"/>
-          ${sad?`<path d="M-1.3 -13.2q1.3-.9 2.6 0" stroke="#5A3A2A" stroke-width=".6" fill="none" stroke-linecap="round"/>`:`<path d="M-1.45 -14q1.45 ${cheer?1.6:1.1} 2.9 0" stroke="#5A3A2A" stroke-width=".6" fill="${cheer?"#7A2032":"none"}" stroke-linecap="round"/>`}`;
+        :`${t<4?eyesOpen:eyesM}${browM}
+          <circle cx="-3.2" cy="-14" r=".9" fill="#FF9C7A" opacity="${md===0&&t===4?.25:.5}"/><circle cx="3.2" cy="-14" r=".9" fill="#FF9C7A" opacity="${md===0&&t===4?.25:.5}"/>
+          ${mouthM}${t===4?tears:""}`;
+      // Unter 20 % Inselglück hängt eine kleine Regenwolke über dem Kopf
+      const rain=t===4&&md===0&&!r.lvFull?`<g class="mood-rain" transform="translate(1 -33.5)"><path d="M-3.8 .8q-1.6 0-1.4-1.4q.3-1.1 1.6-.8q.6-1.6 2.4-1.1q1.6-.3 1.9 1.3q1.3.3.8 1.9z" fill="#8F93AE"/><path d="M-2.2 1.5l-.4 1.1M-.2 1.5l-.4 1.1M1.8 1.5l-.4 1.1" stroke="#8FE3FF" stroke-width=".35" stroke-linecap="round"/></g>`:"";
       // heller Umriss, damit man die Schatten auch im Dunkeln erkennt (wird mit der Farbe dünner)
       const rim=t<3?`<g class="lv-rim" style="--rw:${[.55,.55,.37][t]}px"><path d="${body}"/><g transform="${hd}">${hair.back}<circle cx="0" cy="-16" r="5"/>${hair.front}</g></g>`:"";
       const eyeC=LV_EYES[lookIdx(r).eye%LV_EYES.length];
@@ -1929,7 +1942,7 @@ function figure(r,x,y){
         ${alt?`<path d="M8.4 0v-8q0-1.8-1.8-1.8" stroke="#8A5A3B" stroke-width="1.1" fill="none" stroke-linecap="round"/>`:""}
         <path d="M-2.4 -1v1.6M2.4 -1v1.6" stroke="${L.pants}" stroke-width="2" stroke-linecap="round"/><path d="${body}" fill="${L.shirt}"/>${L.pat?`<g clip-path="url(#lvBody)">${patSvg(L.pat,L.shirt,r.name)}</g>`:""}<g transform="translate(0 -2.2)">${acc.body}</g>${arms}
         <g transform="${hd}">${head}${beardSvg(L.beard,L.hair)}${face}${acc.head}
-          ${r.retired?`<path d="M-3.6 -16.4h2.6M1 -16.4h2.6M-1 -16.4h2" stroke="#3A3D58" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/><circle cx="1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/>`:""}</g>${t<4?"</g>":""}${rim}${glow}</g>${cheer?LV_SPARK_BIG:""}</g>`;
+          ${r.retired?`<path d="M-3.6 -16.4h2.6M1 -16.4h2.6M-1 -16.4h2" stroke="#3A3D58" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/><circle cx="1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/>`:""}</g>${t<4?"</g>":""}${rim}${glow}</g>${cheer?LV_SPARK_BIG:""}${rain}</g>`;
     }
     return `<g transform="translate(${x} ${y}) scale(${kid})"${t<4?` filter="url(#lv${t})"`:""}><title>${esc(r.name)}</title>
       <path d="M-2.4 -3.4v3.2M2.4 -3.4v3.2" stroke="${L.pants}" stroke-width="2.4" stroke-linecap="round"/>
@@ -3418,7 +3431,7 @@ function whisperSheet(){
   sheet(`<p class="label">Inselgeflüster</p><h2>Was heute erzählt wird</h2><div class="whisper" style="display:flex;flex-direction:column;gap:10px">${whisperRow(null,lucLine())}${whispers().map(w=>whisperRow(w.r,w.t)).join("")}</div><button class="btn" data-ok>Schließen</button>`);
 }
 /* Entwicklermodus: 7-mal auf die Versionszeile in den Einstellungen tippen (lokal immer an) */
-const APP_VERSION="1.98";
+const APP_VERSION="1.99";
 // Entwicklermodus: per Schalter (7× auf „Version“) oder lokal im Browser. Die iPhone-App läuft auch unter
 // „localhost“ (capacitor://localhost), dort zählt nur der Schalter, sonst sähen alle den Entwickler-Bereich.
 function devMode(){try{const C=window.Capacitor, app=!!(C&&C.isNativePlatform&&C.isNativePlatform());
@@ -4141,7 +4154,7 @@ function devSimDay(bad){
     if(r.kind!=="mensch"||r.status==="weg") return;
     const t=lvOf(r);
     if(r.phone&&!b.phone) notes.push("📱 "+r.name+" hängt am Handy");
-    else if(t!==b.lv) notes.push((t>b.lv?"⬆️ ":"⬇️ ")+r.name+": "+(t===4?"wieder Mensch ✨":LV_NAMES[t]));
+    else if(t!==b.lv) notes.push((t>b.lv?"⬆️ ":"⬇️ ")+r.name+": "+(t===4?"angekommen ✨":LV_NAMES[t]));
   });
   devLast={bad,day:S.dayCount,g0,g1:S.glueck,notes};
 }
@@ -5014,7 +5027,7 @@ function nameSheet(ev){
   if(ev.type==="arrival"){
     const partner=ev.partner?S.residents.find(x=>x.id===ev.partner):null;
     head=r.kind==="mensch"?"Jemand Neues zieht ein":isSea(r)?artikel(r.art,true)+" "+r.art+" ist dem Leuchtturm gefolgt":"Neu auf der Insel: "+artikel(r.art)+" "+r.art;
-    text=(r.owner?"Gehört ab jetzt zu "+((S.residents.find(x=>x.id===r.owner)||{}).name||"")+". ":"")+(r.kind==="mensch"?"Arbeitet als "+jobName(r.job)+", "+traitName(r.trait)+". "+(r.phone?"Hat das Handy vom Festland mitgebracht. Ein guter Tag holt "+r.name+" davon weg. ":""):"")+"Deine Insel war mehrere Tage glücklich. Das hat sich herumgesprochen."+(partner?" Und: "+partner.name+" ist nicht mehr allein.":"");
+    text=(r.owner?"Gehört ab jetzt zu "+((S.residents.find(x=>x.id===r.owner)||{}).name||"")+". ":"")+(r.kind==="mensch"?"Arbeitet als "+jobName(r.job)+", "+traitName(r.trait)+". "+(r.phone?"Hat das Handy vom Festland mitgebracht. Nach drei guten Tagen ist "+r.name+" angekommen. ":""):"")+"Deine Insel war mehrere Tage glücklich. Das hat sich herumgesprochen."+(partner?" Und: "+partner.name+" ist nicht mehr allein.":"");
   } else if(ev.type==="birth"){
     const ps=ev.parents.map(id=>S.residents.find(x=>x.id===id)).filter(Boolean);
     head="Nachwuchs bei "+ps.map(p=>p.name).join(" & ")+"!";
@@ -5026,7 +5039,7 @@ function nameSheet(ev){
     <h2>${esc(head)}</h2><p class="muted">${esc(text)}</p>
     <label class="field" for="nameIn">Wie soll ${r.kind==="mensch"?"die Person":"das Tier"} heißen?</label>
     <div class="row"><input id="nameIn" type="text" maxlength="20" value="${esc(r.name)}"><button class="iconbtn" id="dice" aria-label="Zufälligen Namen würfeln"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B6A4FF" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.3" fill="#B6A4FF"/><circle cx="15" cy="15" r="1.3" fill="#B6A4FF"/><circle cx="15" cy="9" r="1.3" fill="#B6A4FF"/><circle cx="9" cy="15" r="1.3" fill="#B6A4FF"/></svg></button></div>
-    ${lookEditor(r,draft)}${r.kind==="mensch"&&lvOf(r)<4?`<p class="small muted lv-hint">✨ So sieht ${esc(r.name)} aus, wenn die Farbe ganz zurück ist. Gerade: <b>${LV_NAMES[lvOf(r)]}</b>. Gute Tage bringen sie zurück.</p>`:""}
+    ${lookEditor(r,draft)}${r.kind==="mensch"&&lvOf(r)<4?`<p class="small muted lv-hint">✨ So sieht ${esc(r.name)} aus, wenn ${esc(r.name)} angekommen ist. Gerade: <b>${LV_NAMES[lvOf(r)]}</b>. ${arrLeft(r)===1?"Noch 1 guter Tag.":"Noch "+arrLeft(r)+" gute Tage."}</p>`:""}
     ${r.kind==="tier"&&!isSea(r)&&adults().length?`<label class="field" for="ownSel">Gehört zu<select id="ownSel" style="height:52px;border:1.5px solid var(--line);border-radius:16px;background:var(--ground);color:var(--ink);font:700 17px var(--body);padding:0 12px">${adults().map(a=>`<option value="${a.id}" ${a.id===r.owner?"selected":""}>${esc(a.name)}</option>`).join("")}<option value="" ${r.owner?"":"selected"}>allen zusammen</option></select></label>`:""}
     <button class="btn" id="nameOk">${ev.type==="rename"?"Speichern":"Willkommen heißen"}</button>
     <button class="btn ghost" id="nameNo">${ev.type==="rename"?"Verwerfen":"Änderungen verwerfen"}</button>`);
@@ -5064,9 +5077,10 @@ function lookPreview(r,draft){
   const adult=r.kind==="mensch"&&stage(r)!=="baby"&&stage(r)!=="kind";
   const tier=r.kind!=="mensch", main=`<svg width="${tier?124:76}" height="${tier?104:adult?92:78}" viewBox="${r.kind==="mensch"?(stage(r)==="baby"?"-8.5 -15.5 17 17":stage(r)==="kind"?"-12 -25 24 26":"-13.5 -32.4 27 33.4"):tierVB(tmp.art,124/104,tierScale(tmp))}" aria-hidden="true">${figure(tmp,0,0)}</svg>`;
   if(!adult) return main;
-  // Kleine Schatten-Vorschau: so leuchten die Augen, solange die Farbe noch fehlt
-  const sh=Object.assign({},tmp,{lv:1,lvFull:false});
-  return main+`<div class="look-shadow"><svg width="40" height="46" viewBox="-11 -31 24 32" aria-hidden="true">${figure(sh,0,0)}</svg><span>als Schatten</span></div>`;
+  // Kleiner Spiegel: beim Ankommen (und bei den Leuchtaugen) der Schatten, danach das Gesicht von heute
+  const arriving=lvOf(r)<4&&!r.lvFull||LOOK_PANE==="augen";
+  const sh=arriving?Object.assign({},tmp,{lv:1,lvFull:false,home:false}):Object.assign({},tmp,{lvFull:false,home:true});
+  return main+`<div class="look-shadow"><svg width="40" height="46" viewBox="-11 -35 24 36" aria-hidden="true">${figure(sh,0,0)}</svg><span>${arriving?"beim Ankommen":"heute: "+MOOD_NAMES[moodOf(sh)]}</span></div>`;
 }
 let LOOK_PANE="looks";
 /* Fertige Looks: komplette Stile als Startpunkt, danach in der Umkleide anpassen */
@@ -5092,7 +5106,7 @@ function umkleide(r,d){
     shirt:sw(kid?"Shirt":"Oberteil","shirt",SHIRT,d.shirt),
     muster:`<p class="uk-h">Muster</p>${tiles("pat",PAT_NAMES,(d.pat||0)%PAT_NAMES.length,i=>({pat:i}))}`,
     extras:`<p class="uk-h">Extras <span>mehrere möglich</span></p><div class="uk-grid">${ACC_NAMES.map((n,i)=>{const on=i?al.includes(i):!al.length, pl=ACC_PLUS.has(i); if(pl&&!plusShown()||!on&&!seasonLookOk(i)) return "";return `<button type="button" class="uk-tile${on?" on":""}${pl?" uk-plus":""}" data-look="acc" data-v="${i}" aria-label="${n}${pl&&!plusActive()?" (Plus)":""}" aria-pressed="${on}">${ukFig(r,d,{acc:i?accToggle(al.filter(x=>x!==i),i):[]},62)}<span>${n}</span>${pl?`<i class="uk-star" aria-hidden="true">★</i>`:""}</button>`}).join("")}</div>${sw("Farbe der Extras","accC",SHIRT,d.accC)}`,
-    augen:`${sw("Leuchtaugen (als Schatten)","eye",LV_EYES,(d.eye||0)%LV_EYES.length)}<p class="small muted">So leuchten die Augen, solange die Farbe noch fehlt. Unten links im Spiegel siehst du es.</p>`
+    augen:`${sw("Leuchtaugen (beim Ankommen)","eye",LV_EYES,(d.eye||0)%LV_EYES.length)}<p class="small muted">So leuchten die Augen in den ersten Tagen auf der Insel, solange die Farbe noch fehlt. Unten links im Spiegel siehst du es.</p>`
   }[LOOK_PANE];
   return `<div class="uk"><div class="uk-rail" role="tablist">${panes.map(([k,e,n])=>`<button type="button" role="tab" class="uk-r${k===LOOK_PANE?" on":""}" data-pane="${k}" aria-selected="${k===LOOK_PANE}"><b aria-hidden="true">${e}</b><i>${n}</i></button>`).join("")}</div>
     <div class="uk-main"><div class="uk-mir"><div class="look-prev" id="lookPrev">${lookPreview(r,d)}</div><button type="button" class="uk-photo" data-photo aria-label="Aussehen aus Foto übernehmen">📷</button><button type="button" class="uk-dice" data-dice aria-label="Zufälliger Look">🎲</button></div>

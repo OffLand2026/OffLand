@@ -1,33 +1,40 @@
-// Verwandlung Smombie → Mensch: Stufen, Regeln beim Tagesabschluss, Editor in voller Farbe
+// Erst Smombie, dann Gefühle: Ankommen in drei guten Tagen, danach Gesichter nach Inselglück, Editor in voller Farbe
 const { test, expect, newGame, dismiss } = require("./helpers");
 
-test("Bewohner werden mit guten Tagen wieder bunt und mit schlechten dunkler", async ({ page }) => {
+test("Neue kommen als Smombie an, sind nach drei guten Tagen angekommen, schlechte Tage halten nur auf", async ({ page }) => {
   await newGame(page);
   const r = await page.evaluate(() => {
     const S = T.S, M = S.residents.filter(x => x.kind === "mensch");
     const a = M[0], b = M[1];
-    a.phone = false; a.lv = 1; b.phone = false; b.lv = 4;
-    T.closeDay(Math.round(S.budget * .5), [], 0);        // guter Tag
-    const up = a.lv;
-    T.closeDay(S.budget * 3, [], 0);                       // schlechter Tag
-    return { up, down: a.lv, b: b.lv };
+    a.phone = true; a.lv = 0; a.home = false; b.phone = false; b.lv = 4; b.home = true;
+    const good = () => T.closeDay(Math.round(S.budget * .5), [], 0), bad = () => T.closeDay(S.budget * 3, [], 0);
+    const steps = [T.lvOf(a)];
+    good(); steps.push(T.lvOf(a));
+    bad(); bad(); steps.push(T.lvOf(a));
+    good(); steps.push(T.lvOf(a));
+    good(); steps.push(T.lvOf(a));
+    bad(); bad(); bad(); steps.push(T.lvOf(a));
+    const neu = S.residents.length; S.glueck = 90; T.arrival(); const n = S.residents.slice(neu).find(x => x.kind === "mensch");
+    return { steps, phone: a.phone, home: a.home, b: T.lvOf(b), bPhone: b.phone, neu: n ? [n.phone, T.lvOf(n)] : null };
   });
-  expect(r.up).toBe(2);
-  expect(r.down).toBe(1);
-  expect(r.b).toBeLessThan(4);
+  expect(r.steps).toEqual([0, 1, 1, 2, 4, 4]);
+  expect([r.phone, r.home, r.b, r.bPhone]).toEqual([false, true, 4, false]);
+  if (r.neu) expect(r.neu).toEqual([true, 0]);
 });
 
-test("Stufen sieht man auf der Insel, der Editor zeigt die volle Farbe", async ({ page }) => {
+test("Ankommen sieht man auf der Insel, der Editor zeigt die volle Farbe", async ({ page }) => {
   await newGame(page);
   await page.evaluate(() => {
     const M = T.S.residents.filter(x => x.kind === "mensch");
-    M[0].phone = false; M[0].lv = 1; M[1].phone = false; M[1].lv = 3; T.render();
+    M[0].phone = false; M[0].lv = 1; M[0].home = false; M[1].phone = false; M[1].lv = 2; M[1].home = false; T.render();
   });
   await expect(page.locator('#app [filter="url(#lv1)"]').first()).toBeAttached();
-  await expect(page.locator('#app [filter="url(#lv3)"]').first()).toBeAttached();
+  await expect(page.locator('#app [filter="url(#lv2)"]').first()).toBeAttached();
   await page.evaluate(() => T.nameSheet({ type: "edit", id: T.S.residents.find(x => x.kind === "mensch").id }));
   await expect(page.locator("#modalRoot .lv-hint")).toContainText("Schatten");
+  await expect(page.locator("#modalRoot .lv-hint")).toContainText("Noch 2 gute Tage");
   await expect(page.locator('#lookPrev > svg [filter^="url(#lv"]')).toHaveCount(0);
+  await expect(page.locator("#lookPrev .look-shadow")).toContainText("beim Ankommen");
 });
 
 test("Umkleide: Looks, Leuchtaugen, Muster, Bart und Frisur wählen", async ({ page }) => {
@@ -51,16 +58,27 @@ test("Umkleide: Looks, Leuchtaugen, Muster, Bart und Frisur wählen", async ({ p
   expect([look.eye, look.pat, look.shirt, look.beard, look.style]).toEqual([3, 1, 2, 4, 13]);
 });
 
-test("Ganz Mensch erst ab 80 % Glück", async ({ page }) => {
+test("Angekommene bleiben in Farbe und zeigen Gefühle nach Inselglück", async ({ page }) => {
   await newGame(page);
   const r = await page.evaluate(() => {
-    const M = T.S.residents.filter(x => x.kind === "mensch"); M[0].phone = false; M[0].lv = 4;
-    T.S.glueck = 58; const a = T.lvOf(M[0]);
-    T.S.glueck = 70; const b = T.lvOf(M[0]);
-    T.S.glueck = 85; const c = T.lvOf(M[0]);
-    return [a, b, c];
+    const M = T.S.residents.filter(x => x.kind === "mensch"); M.forEach(m => { m.phone = false; m.lv = 4; m.home = true; });
+    const out = [10, 30, 50, 70, 90].map(g => { T.S.glueck = g; return [T.lvOf(M[0]), T.moodOf(M[0])] });
+    T.S.glueck = 10; T.render(); const rain = document.querySelectorAll("#scene .mood-rain").length;
+    T.S.glueck = 70; T.render(); const dry = document.querySelectorAll("#scene .mood-rain").length;
+    return { out, rain, dry };
   });
-  expect(r).toEqual([2, 3, 4]);
+  expect(r.out).toEqual([[4, 0], [4, 1], [4, 2], [4, 3], [4, 4]]);
+  expect(r.rain).toBeGreaterThan(0);
+  expect(r.dry).toBe(0);
+});
+
+test("Umkleide: der kleine Spiegel zeigt das Gesicht von heute", async ({ page }) => {
+  await newGame(page);
+  await page.evaluate(() => { const M = T.S.residents.filter(x => x.kind === "mensch"); M.forEach(m => { m.phone = false; m.lv = 4; m.home = true; }); T.S.glueck = 30;
+    document.getElementById("modalRoot").innerHTML = ""; T.nameSheet({ type: "rename", id: M[0].id }); });
+  await expect(page.locator("#lookPrev .look-shadow")).toContainText("traurig");
+  await page.click('#modalRoot [data-pane="augen"]');
+  await expect(page.locator("#lookPrev .look-shadow")).toContainText("beim Ankommen");
 });
 
 test("Arme hoch nur bei 100 % Glück", async ({ page }) => {
