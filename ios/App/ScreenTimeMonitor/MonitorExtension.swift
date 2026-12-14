@@ -11,7 +11,7 @@ class MonitorExtension: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
         if activity == IslandShield.evening || IslandShield.isWindow(activity) { IslandShield.refresh(Date().addingTimeInterval(30)); return }
-        if activity == IslandShield.relock { return }
+        if activity == IslandShield.relock || activity == IslandShield.boat { return }
         let key = "st_" + MonitorExtension.dayKey(Date())
         if defaults?.object(forKey: key) == nil { defaults?.set(0, forKey: key) }
     }
@@ -22,7 +22,11 @@ class MonitorExtension: DeviceActivityMonitor {
             // Abendfenster vorbei: Schutz aus, außer ein anderer Modus verlangt ihn
             if IslandShield.mode == "evening" { IslandShield.clear() } else { IslandShield.refresh() }
         } else if activity == IslandShield.relock {
+            IslandShield.endUnlock()   // Zeitplan der Freigabe ist um: spätestens jetzt wieder schützen
             IslandShield.refresh()
+        } else if activity == IslandShield.boat {
+            // Bootsfahrt vorbei: Schutz zurück auf den normalen Modus (auch wenn OffLand geschlossen ist)
+            IslandShield.refresh(Date().addingTimeInterval(5))
         } else if IslandShield.isWindow(activity) {
             // Zeitfenster vorbei: Schutz aus, außer ein anderes Fenster läuft gerade
             IslandShield.refresh(Date().addingTimeInterval(30))
@@ -32,7 +36,9 @@ class MonitorExtension: DeviceActivityMonitor {
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
         super.eventDidReachThreshold(event, activity: activity)
         if activity == IslandShield.relock {
-            // Die freigegebenen Minuten sind aufgebraucht: Insel wieder in die Tür stellen
+            // Die freigegebenen Minuten sind aufgebraucht: Insel wieder in die Tür stellen.
+            // Kommt die Meldung verfrüht (iOS-Fehler direkt nach dem Start), ignorieren; das Ende des Zeitplans schützt spätestens wieder.
+            guard IslandShield.relockIfDue() else { return }
             IslandShield.refresh()
             DeviceActivityCenter().stopMonitoring([IslandShield.relock])
             return

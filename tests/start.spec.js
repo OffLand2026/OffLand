@@ -30,3 +30,10 @@ test("Mit vorhandener Insel: Inselbild als Ziel des Übergangs, Lucifer mit Herz
   await expect(page.locator("#splash")).toHaveCount(0, { timeout: 8000 });
   await expect(page.locator("[data-login]")).toContainText("Ida");
 });
+
+test("Zurück von Impressum oder Datenschutz: kein Intro noch einmal", async ({ page }) => {
+  await page.goto("/datenschutz/index.html");
+  await page.click("a.back");
+  await page.waitForLoadState();
+  await expect(page.locator("#splash")).toHaveCount(0);
+});

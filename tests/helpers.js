@@ -2,10 +2,10 @@
 const { test: base, expect } = require("@playwright/test");
 
 // Wird vor das letzte "})();" von app.js gesetzt, also noch innerhalb der App
-const EXPOSE = `window.T={get S(){return S},render,save,showPending,closeDay,makeWish,wishCheck,planAskSheet,planResult,
-  chapterSheet,chapterCheck,CHAPTERS,feedSheet,bayLine,lucLine,arrival,weekSheet,bayAlbumSheet,isoWeek,today,addDays,umfrageCheck,travel,travelSheet,SHOP,price,hereItems,nightAsk,festGoal,comebackCheck,MUSIC,calmMinute,calmEnd,nameSheet,lvOf,umzugPack,settingsSheet,plusPaywall,plusActive,scene,
+const EXPOSE = `window.T={get S(){return S},render,migrate,save,showPending,closeDay,makeWish,wishCheck,planAskSheet,planResult,
+  chapterSheet,chapterCheck,CHAPTERS,feedSheet,bayLine,lucLine,arrival,weekSheet,bayAlbumSheet,isoWeek,today,addDays,umfrageCheck,travel,travelSheet,SHOP,price,hereItems,nightAsk,festGoal,comebackCheck,MUSIC,calmMinute,calmEnd,nameSheet,lvOf,moodOf,umzugPack,settingsSheet,plusPaywall,plusActive,scene,
   seasonSheet,seasonCheck,seasonStampSheet,kurierSheet,wrapSheet,wrapPeriods,startBoat,finishBoat,livePreviewSheet,
-  MISSIONS,figure,ST_SIM,plusLapse,shieldMsg,shieldThanks,autoTick,autoOn,shieldIntroSheet,shieldIntroDue,closeDay,visitStart,visitEnd,lucAsk};\n`;
+  MISSIONS,figure,ST_SIM,plusLapse,shieldMsg,shieldThanks,autoTick,autoOn,shieldIntroSheet,shieldIntroDue,closeDay,visitStart,visitEnd,lucAsk,jointNetCheck,jointStart,moodSet,moodCheck,shNextUnlock};\n`;
 
 const test = base.extend({
   errors: async ({}, use) => { await use([]); },

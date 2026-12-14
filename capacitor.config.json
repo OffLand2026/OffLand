@@ -5,6 +5,7 @@
   "backgroundColor": "#14151F",
   "ios": {
     "contentInset": "never",
-    "backgroundColor": "#14151F"
+    "backgroundColor": "#14151F",
+    "zoomEnabled": false
   }
 }

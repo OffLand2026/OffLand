@@ -1,5 +1,5 @@
 /* Service Worker: macht OffLand auch ohne Internet spielbar. */
-const CACHE = "offland-v192";
+const CACHE = "offland-v198";
 const MOVE = "offland-umzug";   // merkt sich die neue Domain, wenn die alte Adresse umleitet (siehe Umzug in app.js)
 const ASSETS = [
   "./",
@@ -7,6 +7,7 @@ const ASSETS = [
   "css/style.css",
   "css/fonts.css",
   "js/app.js",
+  "js/bewohner.js",
   "js/i18n.js",
   "js/i18n-en.js",
   "js/online-config.js",

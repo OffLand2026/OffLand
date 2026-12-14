@@ -1,51 +1,55 @@
-// Volle Insel: eine neue Tierart kommt zu Besuch und zählt trotzdem für die Sammlung
+// Nur die Figuren ziehen ein, Tiere gibt es nur noch als Haustiere der Figuren
 const { test, expect, newGame } = require("./helpers");
 
-test("Besuch bei voller Insel zählt für die Tierarten-Sammlung", async ({ page }) => {
+test("Ankünfte: nur Figuren und Haustiere, die zu einer Figur gehören", async ({ page }) => {
+  await newGame(page);
+  const r = await page.evaluate(() => {
+    const S = T.S, out = [];
+    for (let i = 0; i < 40; i++) { S.pending = []; const n = S.residents.length; T.arrival(); out.push(...S.residents.slice(n)); }
+    return { kinds: out.map(x => x.kind === "mensch" ? "m" : x.art), owners: out.filter(x => x.kind === "tier").every(x => S.residents.some(a => a.id === x.owner && a.kind === "mensch")),
+      chars: out.filter(x => x.kind === "mensch").every(x => !!x.ch), guests: (S.guests || []).length };
+  });
+  expect(r.kinds.every(k => k === "m" || ["Hund", "Katze", "Meerschweinchen", "Hase"].includes(k))).toBe(true);
+  expect(r.owners).toBe(true);
+  expect(r.chars).toBe(true);
+  expect(r.guests).toBe(0);
+});
+
+test("Volle Insel: kein Besuch mehr, höchstens ein Haustier zieht bei einer Figur ein", async ({ page }) => {
   await newGame(page);
   const r = await page.evaluate(() => {
     const S = T.S;
-    // Insel mit Menschen auffüllen, bis kein Platz mehr ist
     for (let i = 0; i < 20; i++) S.residents.push({ id: "f" + i, name: "F" + i, kind: "mensch", art: "Mensch", status: "da", ret: 0, born: 0, job: "fischer", trait: "ruhig" });
-    S.pending = [];
-    const before = S.residents.length;
-    T.arrival();
-    return { added: S.residents.length - before, seen: S.seenArts.slice(), ev: S.pending[0] };
+    S.pending = []; const n = S.residents.length; T.arrival();
+    return { neu: S.residents.slice(n).map(x => x.kind + ":" + x.art), ev: S.pending.map(e => e.type) };
   });
-  expect(r.added).toBe(0);
-  expect(r.seen.length).toBe(1);
-  expect(r.ev.type).toBe("guest");
-  await page.evaluate(() => T.showPending());
-  await expect(page.locator("#modalRoot h2")).toContainText("schaut vorbei");
-  await page.click("#modalRoot [data-ok]");
-  // Im Bewohner-Tab ist die Art jetzt entdeckt
-  await page.click("[data-tab=bewohner]");
-  await expect(page.locator("text=Tierarten entdeckt").locator("..")).toContainText("2 / 15");
+  expect(r.ev).not.toContain("guest");
+  expect(r.neu.every(x => /^tier:(Hund|Katze|Meerschweinchen|Hase)$/.test(x))).toBe(true);
 });
 
-test("Besuch darf bleiben, dafür zieht ein anderes Tier um", async ({ page }) => {
+test("Alte Spielstände: Nutz- und Meerestiere sind weg, Haustiere bleiben bei ihren Figuren", async ({ page }) => {
   await newGame(page);
-  const art = await page.evaluate(() => {
-    const S = T.S;
-    for (let i = 0; i < 20; i++) S.residents.push({ id: "f" + i, name: "F" + i, kind: "mensch", art: "Mensch", status: "da", ret: 0, born: 0, job: "fischer", trait: "ruhig" });
-    S.pending = []; T.arrival(); const a = S.pending[0].art; T.showPending(); return a;
+  const r = await page.evaluate(() => {
+    const st = JSON.parse(JSON.stringify(T.S)); delete st.petsOnly;
+        st.residents.push({ id: "z1", name: "Zora", kind: "tier", art: "Ziege", pair: "z2", status: "da", born: 0 },
+      { id: "z2", name: "Zeus", kind: "tier", art: "Ziege", pair: "z1", status: "da", born: 0 },
+      { id: "d1", name: "Flippa", kind: "tier", art: "Delfin", status: "da", born: 0 },
+      { id: "k1", name: "Mieze", kind: "tier", art: "Katze", status: "da", born: 0 });
+    st.guests = [{ id: "g", art: "Esel", until: 99 }];
+    const s2 = T.migrate(st);
+    return { arts: s2.residents.filter(x => x.kind === "tier").map(x => x.art), owner: s2.residents.filter(x => x.kind === "mensch").map(x => x.id).includes(s2.residents.find(x => x.id === "k1").owner), guests: s2.guests.length };
   });
-  await expect(page.locator("#modalRoot [data-swap]").first()).toBeVisible();
-  const oldId = await page.getAttribute("#modalRoot [data-swap]", "data-swap");
-  await page.click("#modalRoot [data-swap]");
-  // erst Rückfrage: Zurück führt wieder zur Auswahl
-  await expect(page.locator("#modalRoot")).toContainText("Wirklich tauschen?");
-  await page.click("#swapNo");
-  await expect(page.locator("#modalRoot [data-swap]").first()).toBeVisible();
-  await page.click("#modalRoot [data-swap]");
-  await page.click("#swapYes");
-  await expect(page.locator("#modalRoot #nameOk")).toBeVisible();
-  const r = await page.evaluate(([art, oldId]) => ({
-    old: T.S.residents.find(x => x.id === oldId).status,
-    neu: T.S.residents.filter(x => x.art === art && x.status === "da").length
-  }), [art, oldId]);
-  expect(r.old).toBe("umgezogen");
-  expect(r.neu).toBe(1);
+  expect(r.arts).toEqual(["Katze"]);
+  expect(r.owner).toBe(true);
+  expect(r.guests).toBe(0);
+});
+
+test("Sammlung zeigt die entdeckten Figuren", async ({ page }) => {
+  await newGame(page);
+  const n = await page.evaluate(() => { T.S.allFeatures = true; T.render(); return new Set(T.S.residents.filter(r => r.kind === "mensch").map(r => r.ch)).size; });
+  await page.click("[data-tab=bewohner]");
+  const card = page.locator("text=Bewohner entdeckt").locator("..");
+  await expect(card).toContainText(n + " / " + (await page.evaluate(() => window.OFFLAND_BEW.ALL.length)));
 });
 
 test("Fanpost wiederholt sich nicht ständig", async ({ page }) => {
@@ -60,24 +64,3 @@ test("Fanpost wiederholt sich nicht ständig", async ({ page }) => {
   expect(texts.filter(t => t.includes("warm ums Herz")).length).toBeLessThanOrEqual(1);
 });
 
-test("Besuch ist zwei Tage auf der Insel zu sehen und lässt sich antippen", async ({ page }) => {
-  await newGame(page);
-  const art = await page.evaluate(() => {
-    const S = T.S;
-    for (let i = 0; i < 20; i++) S.residents.push({ id: "f" + i, name: "F" + i, kind: "mensch", art: "Mensch", status: "da", ret: 0, born: 0, job: "fischer", trait: "ruhig" });
-    S.pending = []; T.arrival(); S.pending = []; T.render(); return S.guests[0].art;
-  });
-  await expect(page.locator("#scene [data-guest]")).toHaveCount(1);
-  if (process.env.SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(200); await page.screenshot({ path: process.env.SHOTS + "/gast-insel.png" }); }
-  // Antippen öffnet wieder die Frage nach dem Tausch
-  await page.locator("#scene [data-guest]").dispatchEvent("click");
-  await expect(page.locator("#modalRoot h2")).toContainText(art);
-  await page.click("#modalRoot [data-ok]");
-  // im Bewohner-Tab am Lagerfeuer und als Karte
-  await page.click("[data-tab=bewohner]");
-  await expect(page.locator("#view .fy[data-guest]")).toContainText("Zu Besuch");
-  if (process.env.SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(200); await page.screenshot({ path: process.env.SHOTS + "/gast-bewohner.png" }); }
-  // nach zwei eingetragenen Tagen ist der Besuch weitergezogen
-  await page.evaluate(() => { for (let i = 0; i < 2; i++) { T.closeDay(60, [], {}); T.S.pending = []; } document.getElementById("modalRoot").innerHTML = ""; T.render(); });
-  await expect(page.locator("[data-guest]")).toHaveCount(0);
-});

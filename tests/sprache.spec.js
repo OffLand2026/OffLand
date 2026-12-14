@@ -12,7 +12,7 @@ test("Englisch: Oberfläche übersetzt, Umschalten auf Deutsch", async ({ page }
     while ((n = w.nextNode())) { const s = n.nodeValue.trim(); if (s && D[s] && !n.parentElement.closest("[data-noi18n]") && n.parentElement.offsetParent !== null) o.push(s); } return o; });
   expect(left).toEqual([]);
   // Daten bleiben deutsch, nur die Anzeige ist übersetzt
-  expect(await page.evaluate(() => T.S.residents.some(r => r.kind === "tier" && /^[A-ZÄÖÜ]/.test(r.art)))).toBe(true);
+  expect(await page.evaluate(() => T.S.residents.some(r => r.art === "Mensch"))).toBe(true);
   // Umschalten
   await page.evaluate(() => { localStorage.setItem("offland-lang", "de"); });
   await page.reload(); const l = await page.$("[data-login]"); if (l) await l.click();

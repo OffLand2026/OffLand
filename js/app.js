@@ -91,7 +91,7 @@ const JOBS=[
   {id:"gaertner",n:"Gärtner:in",fx:"Blumenbeete bringen doppelt Glück"},
   {id:"lehrer",n:"Lehrer:in",fx:"Kinder werden schneller erwachsen"},
   {id:"koch",n:"Koch / Köchin",fx:"Streit legt sich leichter"},
-  {id:"waerter",n:"Leuchtturmwärter:in",fx:"Lockt Delfine und Wale an",need:"leuchtturm"}
+  {id:"waerter",n:"Leuchtturmwärter:in",fx:"+5 Punkte pro Tag",need:"leuchtturm"}
 ];
 const TRAITS=[
   {id:"gesellig",n:"gesellig"},{id:"stur",n:"stur",hot:1},{id:"ehrgeizig",n:"ehrgeizig",hot:1},
@@ -114,7 +114,7 @@ const SHOP=[
   {id:"bienen",n:"Bienenstock",cost:260,cat:"nutzen",fx:"Zusammen mit dem Blumenbeet +1 % Glück mehr an guten Tagen."},
   {id:"brunnen",n:"Brunnen",cost:300,cat:"nutzen",fx:"Wer wegziehen will, wartet 1 Tag länger."},
   {id:"feuer",n:"Lagerfeuer",cost:350,cat:"nutzen",fx:"Weniger Streit auf der Insel."},
-  {id:"stall",n:"Tierstall",cost:400,cat:"nutzen",fx:"+3 Plätze für neue Bewohner."},
+  {id:"stall",n:"Gästehaus",cost:400,cat:"nutzen",fx:"+3 Plätze für neue Bewohner."},
   {id:"spielplatz",n:"Spielplatz",cost:450,cat:"nutzen",fx:"Familien bekommen öfter Nachwuchs."},
   {id:"sternwarte",n:"Sternwarte",cost:480,cat:"nutzen",fx:"Polarlichter bleiben einen Tag länger."},
   /* Deko */
@@ -471,20 +471,17 @@ const featIcon=(f,size)=>`<span style="width:${size}px;height:${size}px;border-r
 
 function newGame(){
   const used=[];
-  const h1=freeName(HUMAN_NAMES,used);used.push(h1);
-  const h2=freeName(HUMAN_NAMES,used);used.push(h2);
-  const a1=freeName(ANIMAL_NAMES,used);used.push(a1);
-  const a2=freeName(ANIMAL_NAMES,used);
-  const p1=uid(),p2=uid(),z1=uid(),z2=uid();
+  const cs=window.OFFLAND_BEW.ALL.filter(f=>f.r===0).sort(()=>Math.random()-.5);
+  const h1=cs[0].n;used.push(h1);
+  const h2=cs[1].n;used.push(h2);
+  const p1=uid(),p2=uid();
   return {
     v:1, setup:false, budget:180, baseline:240,
     glueck:60, happyStreak:0, unhappyStreak:0, dayCount:0,
     lastDay:null, material:0, projectIdx:0, built:[],
     residents:[
-      {id:p1,name:h1,kind:"mensch",art:"Mensch",pair:p2,status:"da",ret:0,born:0,phone:true,lv:1},
-      {id:p2,name:h2,kind:"mensch",art:"Mensch",pair:p1,status:"da",ret:0,born:0,phone:true,lv:1},
-      {id:z1,name:a1,kind:"tier",art:"Ziege",pair:z2,status:"da",ret:0,born:0},
-      {id:z2,name:a2,kind:"tier",art:"Ziege",pair:z1,status:"da",ret:0,born:0}
+      {id:p1,name:h1,ch:h1,kind:"mensch",art:"Mensch",pair:p2,status:"da",ret:0,born:0,phone:true,lv:1},
+      {id:p2,name:h2,ch:h2,kind:"mensch",art:"Mensch",pair:p1,status:"da",ret:0,born:0,phone:true,lv:1}
     ],
     warn:null, pending:[], days:[], feed:[], postcards:[], testmode:false,
     points:0, items:[], sun:0, rel:{}, conflict:null, arrC:0, birthC:0, allFeatures:false, chapter:0
@@ -492,7 +489,13 @@ function newGame(){
 }
 function migrate(st){
   // Verwandlung Smombie → Mensch: alte Spielstände bekommen eine Stufe passend zum Inselglück
-  (st.residents||[]).forEach(r=>{if(r.kind==="mensch"&&r.lv==null){const g=st.glueck||60;r.lv=r.phone?1:g>=80?4:g>=60?3:g>=40?2:1}});
+  // Erst Smombie, dann Gefühle: wer nicht am Handy hängt, ist angekommen und zeigt ab jetzt Gesichter statt Schatten
+  (st.residents||[]).forEach(r=>{if(r.kind==="mensch"&&r.home==null){if(r.phone)r.lv=0;else{r.home=true;r.lv=4}}});
+  // Aus jedem bisherigen Menschen wird eine Figur aus dem Figurenkonzept (Kinder sehen aus wie ein Elternteil)
+  {const B=window.OFFLAND_BEW, M=(st.residents||[]).filter(r=>r.kind==="mensch"), taken=new Set(M.filter(r=>r.ch).map(r=>r.ch));
+   const order=B.ALL.slice().sort((a,b)=>a.r-b.r||hsh(a.n)-hsh(b.n));
+   M.filter(r=>!r.ch&&!r.parents).forEach(r=>{const c=order.find(f=>!taken.has(f.n))||order[hsh(r.id)%10]; taken.add(c.n); r.ch=c.n; r.name=c.n});
+   M.filter(r=>!r.ch&&r.parents).forEach(r=>{const p=M.find(x=>r.parents.includes(x.id)&&x.ch); r.ch=p?p.ch:order[hsh(r.id)%10].n})}
   if(!st.postcards)st.postcards=[];
   if(st.pending)st.pending=st.pending.filter(e=>e.type!=="standup"); delete st.standup; delete st.lucHumor; delete st.lucSound;   // Lucifers Witz des Tages gibt es nicht mehr
   if(st.points==null)st.points=0; if(!st.items)st.items=[]; if(!st.sun)st.sun=0;
@@ -507,6 +510,14 @@ function migrate(st){
     const ad=st.residents.filter(r=>r.kind==="mensch"&&r.status==="da"&&(r.job||!r.parents));
     st.residents.forEach(r=>{if(r.kind==="tier"&&!SEA.includes(r.art)&&!r.owner&&ad.length){const m=r.pair&&st.residents.find(x=>x.id===r.pair);r.owner=(m&&m.owner)||ad[hsh(r.id)%ad.length].id}});
     st.ownersSet=true;
+  }
+  if(!st.petsOnly){                                                       // Tiere gibt es nur noch als Haustiere der Figuren
+    const ad=st.residents.filter(r=>r.kind==="mensch"&&r.status==="da"&&(r.job||!r.parents));
+    st.residents=st.residents.filter(r=>r.kind!=="tier"||r.status!=="da"||PETS.includes(r.art));
+    const ids=new Set(st.residents.map(r=>r.id));
+    st.residents.forEach(r=>{if(r.pair&&!ids.has(r.pair)) r.pair=null;
+      if(r.kind==="tier"&&r.status==="da"&&(!r.owner||!ad.some(a=>a.id===r.owner))&&ad.length) r.owner=ad[hsh(r.id)%ad.length].id});
+    st.guests=[]; st.pending=(st.pending||[]).filter(e=>e.type!=="guest"&&(!e.id||ids.has(e.id))); st.petsOnly=true;
   }
   st.residents.forEach(r=>{if(r.born==null)r.born=0; if(r.kind==="mensch"){if(!r.trait)r.trait=pick(TRAITS).id; if(!r.job&&!r.parents)r.job=pickJob()}});
   S=prevS; return st;
@@ -572,17 +583,23 @@ function capacity(){
   return c;
 }
 const has=b=>S.built.includes(b);
-/* Verwandlung: 0 Smombie (am Handy) · 1 Schatten · 2 schaut auf · 3 fast zurück · 4 Mensch */
-const LV_NAMES=["Smombie","Schatten","schaut auf","fast zurück","strahlt"];
-// Höchste Stufe hängt am Inselglück: ganz Mensch (und Jubel) erst ab 80 %
-function lvCap(){const g=typeof S!=="undefined"&&S?S.glueck:100;return g>=80?4:g>=60?3:g>=40?2:1}
+/* Ankommen: 0 Smombie (am Handy) · 1 Schatten · 2 schaut auf · 4 angekommen.
+   Neue Bewohner bringen das Handy vom Festland mit und kommen mit jedem guten Tag ein Stück an.
+   Wer angekommen ist, bleibt in Farbe und zeigt danach Gefühle (moodOf), nie wieder Schatten. */
+const LV_NAMES=["Smombie","Schatten","schaut auf","schaut auf","angekommen"];
 function lvOf(r){
   if(!r||r.kind!=="mensch") return 4;
   if(r.phone) return 0;
-  if(r.lvFull) return 4;   // Editor-Vorschau
-  const st=stage(r), v=Math.min(r.lv==null?4:r.lv,lvCap());
-  return st==="baby"?4:st==="kind"?Math.max(2,v):Math.max(1,Math.min(4,v));
+  if(r.lvFull||r.home||r.lv==null) return 4;   // lvFull: Editor-Vorschau
+  const st=stage(r); if(st==="baby"||st==="kind") return 4;
+  return Math.max(1,Math.min(4,r.lv));
 }
+// Noch so viele gute Tage, bis jemand angekommen ist
+const arrLeft=r=>r.phone?3:lvOf(r)>=4?0:r.lv>=2?1:2;
+/* Gefühle nach Inselglück: 4 strahlt · 3 zufrieden · 2 müde · 1 traurig · 0 zieht sich zurück */
+const MOOD_NAMES=["zieht sich zurück","traurig","müde","zufrieden","strahlt"];
+function moodOf(r){if(r&&r.md!=null) return r.md; if(r&&r.lvFull) return 3;   // Umkleide und Szenen: freundlich, nicht vom Inselglück abhängig
+  const g=typeof S!=="undefined"&&S?S.glueck:70; return g>=80?4:g>=60?3:g>=40?2:g>=20?1:0}
 function mood(){return S.glueck>=80?["aufblühend","good"]:S.glueck>=40?["zufrieden","ok"]:["unglücklich","bad"]}
 function savedTotal(){return S.days.reduce((a,d)=>a+Math.max(0,S.baseline-d.min),0)}
 function nextDay(){return S.lastDay?addDays(S.lastDay,1):today()}
@@ -591,58 +608,35 @@ function canClose(){return S.testmode||nextDay()<=today()}
 /* ---------- Ereignisse ---------- */
 function log(text,kind){S.feed.unshift({day:S.lastDay,text,kind:kind||"info"});S.feed=S.feed.slice(0,80)}
 
+/* Neu auf der Insel sind nur noch die Figuren. Tiere gibt es nur als Haustier einer Figur:
+   höchstens eins pro Figur und eins pro zwei Erwachsene, sie wohnen im Haus und brauchen keinen Inselplatz */
 function arrival(){
   const full=occupied()>=capacity();
-  // Insel voll und eine noch nie gesehene Art kann nicht einziehen: sie kommt zu Besuch und zählt für die Sammlung,
-  // sonst bliebe die Sammlung für immer unvollständig
-  if(full){
-    const seen=new Set(S.residents.filter(x=>x.kind==="tier").map(x=>x.art).concat(S.seenArts||[]));
-    const blocked=LAND.concat(worldAnimals()).concat(has("leuchtturm")?SEA:[]).filter(a=>!seen.has(a)&&!PETS.includes(a));
-    if(blocked.length){const art=pick(blocked); (S.seenArts=S.seenArts||[]).push(art);
-      log(artikel(art,true)+" "+art+" war zu Besuch. Für ein Zuhause war kein Platz, aber in der Sammlung ist die Art jetzt dabei.","good");
-      chron([],artikel(art,true)+" "+art+" hat die Insel besucht.");
-      S.guests=(S.guests||[]).concat({id:uid(),art,until:S.dayCount+2}).slice(-2); S.pending.push({type:"guest",art}); return}
-  }
-  if(full&&!petRoom()) {log("Jemand wollte einziehen, aber es ist kein Platz frei. Ein Großprojekt schafft neuen Platz.","info");return}
-  const humans=here().filter(r=>r.kind==="mensch").length, animals=here().length-humans;
-  const isHuman=!full&&humans<=animals;
+  const petless=adults().filter(a=>!here().some(p=>isPet(p)&&p.owner===a.id));
+  const petOk=petRoom()&&petless.length>0;
+  if(full&&!petOk){log("Jemand wollte einziehen, aber es ist kein Platz frei. Ein Großprojekt schafft neuen Platz.","info");return}
+  const isHuman=!full&&(!petOk||Math.random()<.7);
   const used=S.residents.map(r=>r.name);
   if(isHuman){
     const single=here().find(r=>r.kind==="mensch"&&!r.pair);
-    const r={id:uid(),name:freeName(HUMAN_NAMES,used),kind:"mensch",art:"Mensch",pair:null,status:"da",ret:0,born:S.dayCount,job:pickJob(),trait:pick(TRAITS).id,phone:Math.random()<1/3,lv:S.glueck>80?2:1};   // vom Festland kommen alle als Schatten, eine sehr glückliche Insel färbt schneller ab   // jeder Dritte bringt sein Handy vom Festland mit
+    const c=pickChar();
+    const r={id:uid(),name:c.n,ch:c.n,kind:"mensch",art:"Mensch",pair:null,status:"da",ret:0,born:S.dayCount,job:pickJob(),trait:pick(TRAITS).id,phone:true,lv:0};   // alle bringen das Handy vom Festland mit: drei gute Tage, dann sind sie angekommen
     if(single&&Math.random()<.5){r.pair=single.id;single.pair=r.id;r.pairSince=single.pairSince=S.dayCount}
     else{const pal=adults().filter(x=>x.id!==r.id); if(pal.length) addRel(r.id,pick(pal).id,25)}
     S.residents.push(r); S.pending.push({type:"arrival",id:r.id,partner:single?single.id:null});
   } else {
-    let pool=LAND.concat(worldAnimals()).concat(has("leuchtturm")?SEA:[]).concat(jobOn("waerter")?SEA:[]);
-    if(full) pool=pool.filter(a=>PETS.includes(a));                 // Insel voll: nur ein Haustier kann noch bei jemandem einziehen
-    else if(!petRoom()) pool=pool.filter(a=>!PETS.includes(a));
-    const present=new Set(here().map(x=>x.art));
-    const fresh=pool.filter(a=>!present.has(a));
-    // Arten, die noch nie auf der Insel waren, kommen zuerst: so wird die Sammlung auch wirklich voll
-    const seenArt=new Set(S.residents.filter(x=>x.kind==="tier").map(x=>x.art).concat(S.seenArts||[])), unseen=pool.filter(a=>!seenArt.has(a));
-    const art=pick(unseen.length?unseen:fresh.length?fresh:pool);
-    const mate=here().find(x=>x.kind==="tier"&&x.art===art&&!x.pair);
-    const r={id:uid(),name:freeName(ANIMAL_NAMES,used),kind:"tier",art,pair:null,status:"da",ret:0,born:S.dayCount};
-    if(!SEA.includes(art)&&adults().length) r.owner=(mate&&mate.owner)||pick(adults()).id;
-    S.residents.push(r);
-    if(mate){r.pair=mate.id;mate.pair=r.id; S.pending.push({type:"arrival",id:r.id,partner:mate.id})}
-    else if(PETS.includes(art)?petRoom():occupied()<capacity()){
-      used.push(r.name);
-      const r2={id:uid(),name:freeName(ANIMAL_NAMES,used),kind:"tier",art,pair:r.id,status:"da",ret:0,born:S.dayCount,owner:r.owner};
-      r.pair=r2.id; S.residents.push(r2);
-      S.pending.push({type:"arrival",id:r.id,partner:null},{type:"arrival",id:r2.id,partner:r.id});
-    } else S.pending.push({type:"arrival",id:r.id,partner:null});
+    const o=pick(petless), r={id:uid(),name:freeName(ANIMAL_NAMES,used),kind:"tier",art:pick(PETS),pair:null,status:"da",ret:0,born:S.dayCount,owner:o.id};
+    S.residents.push(r); S.pending.push({type:"arrival",id:r.id,partner:null});
   }
 }
 function birth(){
   // Tiere bekommen nur Nachwuchs, solange es höchstens 4 ihrer Art gibt: sonst füllen Ziegen und Hühner alle Plätze und neue Arten kommen nie
-  const pairs=here().filter(r=>r.pair&&S.residents.find(x=>x.id===r.pair&&x.status==="da")&&(r.kind==="mensch"||here().filter(x=>x.art===r.art).length<4)&&(isPet(r)?petRoom():occupied()<capacity()));
+  const pairs=here().filter(r=>r.kind==="mensch"&&r.pair&&S.residents.find(x=>x.id===r.pair&&x.status==="da")&&occupied()<capacity());   // nur die Figuren bekommen Nachwuchs
   if(!pairs.length) return false;
   const a=pick(pairs), b=S.residents.find(x=>x.id===a.pair);
   const used=S.residents.map(r=>r.name);
   const kid={id:uid(),name:freeName(a.kind==="mensch"?HUMAN_NAMES:ANIMAL_NAMES,used),kind:a.kind,art:a.art,pair:null,parents:[a.id,b.id],status:"da",ret:0,born:S.dayCount,lv:4};   // Inselkinder kennen kein Handy
-  if(kid.kind==="mensch") kid.trait=pick(TRAITS).id;
+  if(kid.kind==="mensch"){kid.trait=pick(TRAITS).id; kid.ch=charOf(pick([a,b])).n}
   S.residents.push(kid); S.pending.push({type:"birth",id:kid.id,parents:[a.id,b.id]});
   return true;
 }
@@ -1241,6 +1235,7 @@ function focusSheet(dur){
       <p class="small" style="font-weight:700;margin-bottom:-4px">Wie lange?</p>
       <div class="row" style="flex-wrap:wrap">${[15,25,45,60,90].map(m=>`<button type="button" class="btn ${d.dur===m?"":"secondary"}" style="flex:1 1 52px;padding:0" data-fdur="${m}">${m} min</button>`).join("")}</div>
       <p class="small muted">${d.dur<=15?"Kurz und knackig, gut zum Reinkommen.":d.dur===25?"25 Minuten sind ein klassischer Fokus-Block. Danach 5 Minuten Pause.":d.dur===45?"Ein langer Block, gut für Lernstoff oder eine größere Aufgabe.":"Lange Fahrt: Plan eine kurze Pause zur Hälfte ein, aber ohne Handy."} Tipp: ${tip}</p>
+      ${boatShieldOn()?`<p class="small" style="color:var(--amber)">🛡️ Deine gewählten Apps sind während der Fahrt gesperrt. Öffnest du eine trotzdem, gerät das Boot in Seenot, beim zweiten Mal kentert es.</p>`:""}
       <button class="btn" id="fGo">Losfahren</button><button class="btn ghost" id="fNo">Abbrechen</button>`);
     document.querySelectorAll("[data-fcat]").forEach(b=>b.onclick=()=>{focusDraft.task=$("#fTask").value;focusDraft.cat=b.dataset.fcat;draw()});
     document.querySelectorAll("[data-fdur]").forEach(b=>b.onclick=()=>{focusDraft.task=$("#fTask").value;focusDraft.dur=+b.dataset.fdur;draw()});
@@ -1264,35 +1259,45 @@ function ringAlarm(){
   if(ac) for(let r=0;r<3;r++){const t=r*1.1;[1047,1319,1568,2093].forEach((f,i)=>tone(ac,f,t+i*.12,.35,{type:"triangle",vol:.16}))}
   try{if(navigator.vibrate) navigator.vibrate([300,150,300,150,300])}catch(e){}
 }
-function startBoat(dur,cat,task){
+function startBoat(dur,cat,task,joint){
   const crew=adults().find(r=>r.job==="fischer")||pick(adults())||null;
-  stat("boot"); S.boat={start:Date.now(),dur,crew:crew?crew.id:null,left:0,cat:cat||"ruhe",task:task||""}; save();
+  stat("boot"); S.boat={start:Date.now(),dur,crew:crew?crew.id:null,left:0,cat:cat||"ruhe",task:task||"",joint:joint||null}; save();
   if(S.alarm!==false){const keep=S.sound;S.sound=true;audio();S.sound=keep}   // Ton jetzt freischalten, solange getippt wurde
-  alarmSchedule(S.boat); liveStart(S.boat);
-  if(S.shield&&S.shield.mode==="focus"&&ST&&ST.shieldFocus) ST.shieldFocus({on:true}).catch(()=>{});
+  alarmSchedule(S.boat); liveStart(S.boat); boatShield(true);
   const el=document.documentElement;
   // Nur im Browser: In der iPhone-App ist schon alles Vollbild, dort meldet iOS sonst „localhost ist im Vollbildmodus“ und die Ansicht verrutscht
   if(!isNativeApp()&&el.requestFullscreen&&!document.fullscreenElement) el.requestFullscreen().catch(()=>{});
   render();
 }
 function boatLeft(){if(!S.boat)return 0;return Math.max(0,S.boat.start+S.boat.dur*60000-Date.now())}
-function finishBoat(){
-  if(!S.boat) return;
-  const b=S.boat; S.boat=null;
-  if(S.shield&&S.shield.mode==="focus"&&ST&&ST.shieldFocus) ST.shieldFocus({on:false}).catch(()=>{});
-  const late=Date.now()-(b.start+b.dur*60000)>5000;          // in der iPhone-App hat dann schon die Mitteilung geklingelt
-  if(!document.hidden&&!(FA&&late)) ringAlarm();
-  alarmCancel(); liveEnd(true);
-  S.pending.push({type:"boat",dur:b.dur,crew:b.crew,left:b.left||0,cat:b.cat||null,task:b.task||""});
-  save(); render(); showPending();
+/* Während der Fahrt sperrt der Insel-Schutz die gewählten Apps (wenn er eingerichtet ist), egal welcher Modus.
+   „Trotzdem öffnen“ bringt das Boot in Seenot, beim zweiten Mal kentert es (ios/App/Shared/IslandShield.swift). */
+const boatShieldOn=()=>!!(S.shield&&S.shield.mode&&S.shield.mode!=="off"&&ST&&ST.shieldFocus);
+function boatShield(on){if(!boatShieldOn()) return; ST.shieldFocus(on&&S.boat?{on:true,until:S.boat.start+S.boat.dur*60000}:{on:false}).catch(()=>{})}
+async function boatSea(b){   // wie oft während der Fahrt trotzdem geöffnet wurde
+  if(!boatShieldOn()||!ST.shieldStats) return 0;
+  if(ST===ST_SIM) return b.simSea||0;
+  try{const st=await ST.shieldStats({}); return (st&&st.boatBreaks)||0}catch(e){return 0}
 }
-function boatHonest(ok,dur,crewId,cat,task,done){
+function finishBoat(){
+  if(!S.boat||finishBoat.busy) return;
+  const b=S.boat; finishBoat.busy=true;
+  boatSea(b).then(sea=>{
+    finishBoat.busy=false; if(S.boat!==b) return; S.boat=null; boatShield(false);
+    const late=Date.now()-(b.start+b.dur*60000)>5000;          // in der iPhone-App hat dann schon die Mitteilung geklingelt
+    if(!document.hidden&&!(FA&&late)) ringAlarm();
+    alarmCancel(); liveEnd(true);
+    S.pending.push({type:"boat",dur:b.dur,crew:b.crew,left:b.left||0,cat:b.cat||null,task:b.task||"",sea,joint:b.joint||null});
+    save(); render(); showPending();
+  });
+}
+function boatHonest(ok,dur,crewId,cat,task,done,sunk){
   if(ok){
     S.focusLog=[{day:today(),at:Date.now(),cat:cat||"ruhe",task:task||"",min:dur,done:!!done}].concat(S.focusLog||[]).slice(0,300);
     if(done){S.points+=Math.round(dur/5);glAdd(2)}const fish=Math.max(1,Math.round(dur/10))*(has("floss")?2:1)*(has("a_eisfischen")?2:1), pts=Math.round(dur*(owns("angel")?1.2:1)*(has("f_wikinger")?1.2:1));S.fish+=fish;S.points+=pts;S.material+=dur;S.focusMin+=dur;
     log("Fokus-Bootsfahrt: "+dur+" Minuten "+(cat?focusCat(cat)[1]:"ohne Handy")+(task?" ("+task+")":"")+". "+fish+" Fische, +"+(pts+(done?Math.round(dur/5):0))+" Punkte"+(done?", Vorhaben geschafft!":"."),"good");
     if(S.wish&&S.wish.type==="boot"&&dur>=S.wish.need) fulfillWish()}
-  else log("Die Bootsfahrt kam leer zurück. Beim nächsten Mal klappt es.","bad");
+  else log(sunk?"Das Boot ist in Seenot gekentert: zweimal trotzdem eine gesperrte App geöffnet. Der Fang ist über Bord.":"Die Bootsfahrt kam leer zurück. Beim nächsten Mal klappt es.","bad");
   save();
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&S.boat){S.boat.left=(S.boat.left||0)+1;save()}});
@@ -1358,6 +1363,7 @@ function renderFocus(){
       <p class="label" style="color:#F3F1EA;opacity:.8">${S.boat.cat?esc(focusCat(S.boat.cat)[1]):"Fokus-Bootsfahrt"} · ${S.boat.dur} min</p>
       <p class="focus-time num" id="boatTime" aria-live="off">--:--</p>
       ${S.boat.task?`<p class="focus-msg" style="font-weight:800;font-size:19px">${esc(S.boat.task)}</p>`:""}
+      ${S.boat.joint?`<p class="focus-msg" style="font-weight:800">⛵ Gemeinsam mit ${esc(S.boat.joint.name)}</p>`:""}
       <p class="focus-msg">${S.boat.cat&&S.boat.cat!=="ruhe"?"Du "+focusCat(S.boat.cat)[2]+", "+(crew?esc(crew.name)+" fischt solange.":"das Boot fischt solange."):(crew?esc(crew.name)+" ist draußen beim Fischen.":"Das Boot ist draußen.")} Leg das Handy weg, bis das Boot zurück ist.</p>
     </div>
     <div class="focus-bottom">
@@ -1370,7 +1376,7 @@ function renderFocus(){
     modal(`<h2>Bootsfahrt abbrechen?</h2><p class="muted">Das Boot kehrt ohne Fang zurück. Punkte und Baumaterial gibt es nur, wenn du durchhältst.</p>
       <div class="row"><button class="btn grow" id="stopNo">Weiterfahren</button><button class="btn secondary grow" id="stopYes">Abbrechen</button></div>`);
     $("#stopNo").onclick=closeModal;
-    $("#stopYes").onclick=()=>{S.boat=null;alarmCancel();liveEnd(false);if(S.shield&&S.shield.mode==="focus"&&ST&&ST.shieldFocus)ST.shieldFocus({on:false}).catch(()=>{});log("Bootsfahrt abgebrochen.","info");save();closeModal();render()};
+    $("#stopYes").onclick=()=>{const j=S.boat.joint;S.boat=null;alarmCancel();liveEnd(false);boatShield(false);log("Bootsfahrt abgebrochen.","info");if(j)jointReport(j,false);save();closeModal();render()};
     $("#stopNo").focus();
   };
   updateFocus();
@@ -1443,7 +1449,7 @@ function linesFor(r){
     gaertner:owns("blumen")?"Die Blumen blühen wie verrückt!":"Ein Blumenbeet wäre so schön …",
     lehrer:"Die Kinder fragen, warum Erwachsene so oft aufs Handy schauen.",
     koch:"Heute gibt es Fischsuppe. Kommst du ohne Handy zum Essen?",
-    waerter:has("leuchtturm")?"Heute Nacht hab ich Delfine im Lichtkegel gesehen!":"Ohne Leuchtturm bin ich hier ziemlich arbeitslos."
+    waerter:has("leuchtturm")?"Heute Nacht hab ich ein Boot heimgeleuchtet!":"Ohne Leuchtturm bin ich hier ziemlich arbeitslos."
   };
   L.push(J[r.job]||"Schöner Tag heute.");
   if(S.glueck>=80) L.push("Was für eine Zeit! Alle sind so gut drauf.");
@@ -1557,7 +1563,7 @@ function closeDay(min,quests,appMin){
   S.material+=saved;
   // Punkte: jede Minute unter Budget, Berufe
   let pts=Math.round(Math.max(0,Math.min(240,diff))/3);
-  if(diff>=0){ pts+=10; if(owns("haengematte")) pts+=5; if(jobOn("fischer")&&!monsters.length) pts+=5; if(jobOn("baecker")) pts+=5; if(owns("garten")) pts+=5; if(has("beachclub")) pts+=10; if(has("t_mango")) pts+=10; if(has("a_schlitten")) pts+=5; }
+  if(diff>=0){ pts+=10; if(owns("haengematte")) pts+=5; if(jobOn("fischer")&&!monsters.length) pts+=5; if(jobOn("baecker")) pts+=5; if(jobOn("waerter")) pts+=5; if(owns("garten")) pts+=5; if(has("beachclub")) pts+=10; if(has("t_mango")) pts+=10; if(has("a_schlitten")) pts+=5; }
   pts+=here().filter(r=>r.wishDone||(r.happyUntil||0)>S.dayCount).length*3;
   // Gute-Nacht-Ritual vom Vorabend
   const dreamt=!!(S.night&&S.night.after===prevLast&&prevLast);
@@ -1584,19 +1590,14 @@ function closeDay(min,quests,appMin){
   if(repaired) log("Reparatur geschafft: "+repaired+" % Glück vom schlechten Tag zurückgeholt.","good");
   if(dreamt) log("Gute-Nacht-Ritual: +15 Traumpunkte.","good");
   monsters.forEach(id=>{const a=S.apps.find(x=>x.id===id);const n=monName(a);log(n.charAt(0).toUpperCase()+n.slice(1)+" ist aufgetaucht: "+a.name+" lag über "+hm(a.limit)+".","bad")});
-  let freed=null, hooked=null;
-  const onPhone=here().filter(r=>r.kind==="mensch"&&r.phone);
-  if(diff>=0&&onPhone.length){freed=pick(onPhone);freed.phone=false;S.freed=(S.freed||0)+1;log(freed.name+" hat das Handy weggelegt und redet wieder mit allen.","good");chron([freed.id],freed.name+" hat das Handy weggelegt.");if(S.wish&&S.wish.type==="frei") fulfillWish()}
-  else if(diff<0){const c=here().filter(r=>r.kind==="mensch"&&!r.phone&&stage(r)!=="baby"&&stage(r)!=="kind");if(c.length&&Math.random()<.5){hooked=pick(c);hooked.phone=true;hooked.lv=0;log(hooked.name+" hängt wieder am Handy.","bad")}}
-  // Verwandlung: gute Tage bringen Farbe zurück, schlechte nehmen sie
-  const back=[];
-  here().filter(r=>r.kind==="mensch").forEach(r=>{const st=stage(r); if(st==="baby") return;
-    const v=r.lv==null?4:r.lv, lo=st==="kind"?2:1;
-    const cap=Math.max(lo,lvCap()), was=Math.min(v,cap);
-    if(diff>=0){r.lv=Math.min(cap,was+1); if(was<4&&r.lv===4&&!r.phone){r.lvUp=S.dayCount;back.push(r.name)}}
-    else r.lv=Math.max(lo,was-1);
+  // Ankommen: jeder gute Tag bringt Neue ein Stück weiter, schlechte Tage halten nur auf und werfen nie zurück
+  let freed=null, hooked=null; const back=[];
+  if(diff>=0) here().filter(r=>r.kind==="mensch"&&lvOf(r)<4).forEach(r=>{
+    if(r.phone){r.phone=false;r.lv=1;S.freed=(S.freed||0)+1;log(r.name+" hat das Handy weggelegt und schaut sich zum ersten Mal um.","good");chron([r.id],r.name+" hat das Handy weggelegt.");if(!freed){freed=r;if(S.wish&&S.wish.type==="frei") fulfillWish()}}
+    else if(r.lv<2) r.lv=2;
+    else {r.lv=4;r.home=true;r.lvUp=S.dayCount;back.push(r.name);chron([r.id],r.name+" ist angekommen.")}
   });
-  if(back.length) log(nameList(back)+" "+(back.length>1?"sind":"ist")+" wieder ganz Mensch. Die Farbe ist zurück!","good");
+  if(back.length) log(nameList(back)+" "+(back.length>1?"sind":"ist")+" angekommen. Das Handy bleibt jetzt in der Schublade.","good");
   if(!S.testmode) S.pending.push({type:"day",day,min,before,after:S.glueck,saved,pts,sunny,repaired,dreamt,monsters,joker:0,freed:freed&&freed.name,hooked:hooked&&hooked.name});
   if(!S.testmode) S.pending.push({type:"planAsk",day,good:diff>=0});
   if(!S.testmode&&parse(day).getDay()===0&&S.days.filter(d=>isoWeek(d.day)===isoWeek(day)).length>=2){S.pending.push({type:"week",wk:isoWeek(day)});S.weekReady={wk:isoWeek(day),until:addDays(day,3)}}
@@ -1874,6 +1875,19 @@ function stage(r){
   return "erw";
 }
 const tierScale=r=>(r.parents?0.7:1)*(r.art==="Wal"?1.6:["Elch","Kamel","Eisbär"].includes(r.art)?1.1:1);   // große Tiere werden größer gezeichnet
+/* Inselbewohner: jede Figur aus dem Figurenkonzept zieht höchstens einmal ein, seltene seltener */
+const BEW=window.OFFLAND_BEW, BEW_K=.24;
+const BEW_COMMON=BEW.ALL.filter(f=>f.r===0);
+function charOf(r){return (r&&r.ch&&BEW.byName(r.ch))||BEW_COMMON[hsh((r&&(r.id||r.name))||"x")%BEW_COMMON.length]}
+function pickChar(taken){
+  const own=taken||new Set(S.residents.filter(x=>x.kind==="mensch"&&!x.parents&&x.ch).map(x=>x.ch));
+  let pool=BEW.ALL.filter(f=>!own.has(f.n));
+  if(!pool.length){const now=new Set(here().map(x=>x.ch));pool=BEW.ALL.filter(f=>!now.has(f.n)&&f.r<3)}
+  if(!pool.length) pool=BEW_COMMON;
+  const w=pool.map(f=>BEW.WEIGHT[f.r]); let v=Math.random()*w.reduce((a,b)=>a+b,0);
+  for(let i=0;i<pool.length;i++){v-=w[i]; if(v<=0) return pool[i]}
+  return pool[0];
+}
 function figure(r,x,y){
   if(r.kind==="mensch"){
     const L=looks(r), st=stage(r), kid=st==="baby"?0.6:st==="kind"?0.74:1;
@@ -1881,52 +1895,22 @@ function figure(r,x,y){
     // Mit Mütze, Kappe oder Hut: keine Haare über der Krempe (Locken, Dutt, Iro, Männerdutt lappen sonst heraus)
     const hat=L.acc.some(a=>HAT_ACC.includes(a)), hatY=hat?Math.min(...L.acc.filter(a=>HAT_CLIP[a]!=null).map(a=>HAT_CLIP[a])):0, hid="hatclip"+String(-hatY).replace(".","_"), hcl=hat?`<clipPath id="${hid}"><rect x="-20" y="${hatY}" width="40" height="40"/></clipPath>`:"";
     const hair=hat?{back:hcl+(hair0.back?`<g clip-path="url(#${hid})">${hair0.back}</g>`:""),front:hair0.front?`<g clip-path="url(#${hid})">${hair0.front}</g>`:""}:hair0;
-    if(r.sick) return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (krank: ${esc(r.sick.kind)})</title><rect x="-9" y="-6" width="18" height="6" rx="2" fill="#8A5A3B"/><rect x="-8" y="-9" width="16" height="5" rx="2" fill="#9CC8EE"/><circle cx="-6" cy="-10" r="4" fill="${L.skin}"/><path d="M-9.6 -11a4 4 0 0 1 6.6-2.6" stroke="${L.hair}" stroke-width="2" fill="none"/><path d="M-7.4 -10.4h1.2M-5 -10.4h1.2" stroke="#14151F" stroke-width=".6"/><circle cx="-8" cy="-9" r="1" fill="#E5484D" opacity=".7"/><text x="2" y="-12" font-size="6" fill="#F3F1EA" font-family="Manrope, sans-serif">z</text></g>`;
-    const sad=typeof S!=="undefined"&&S.glueck<40, t=lvOf(r);
-    if(st==="baby") return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (Baby)</title>
-      <ellipse cx="0" cy="-5" rx="5.6" ry="5.4" fill="${L.shirt}"/><path d="M-3.4 -1v1.4M3.4 -1v1.4" stroke="${L.skin}" stroke-width="2.4" stroke-linecap="round"/>
-      <circle cx="0" cy="-14" r="5.4" fill="${L.skin}"/><path d="M-1 -19.2q1-2.4 2.6-1.6q-1.6.2-1.4 1.8" stroke="${L.hair}" stroke-width="1" fill="none" stroke-linecap="round"/>
-      <circle cx="-1.9" cy="-14" r=".75" fill="#14151F"/><circle cx="1.9" cy="-14" r=".75" fill="#14151F"/><circle cx="-3.4" cy="-12.4" r="1.1" fill="#FF9C7A" opacity=".4"/><circle cx="3.4" cy="-12.4" r="1.1" fill="#FF9C7A" opacity=".4"/>
-      <circle cx="0" cy="-11.4" r="1.4" fill="#9CC8EE"/><circle cx="0" cy="-11.4" r=".6" fill="#F3F1EA"/></g>`;
-    const mouth=t<=2?`<path d="M-1.2 -13.1h2.4" stroke="#5A3A2A" stroke-width=".65" stroke-linecap="round"/>`:sad?`<path d="M-1.4 -12.6q1.4-1 2.8 0" stroke="#5A3A2A" stroke-width=".7" fill="none" stroke-linecap="round"/>`:`<path d="M-1.6 -13.3q1.6 1.3 3.2 0" stroke="#5A3A2A" stroke-width=".7" fill="none" stroke-linecap="round"/>`;
-    if(st!=="kind"){
-      // Erwachsene im Stil "Schattenwesen × aufrichtender Zombie": Glockenkörper, kurze Beine, großer Kopf.
-      // Je weiter weg vom Menschsein, desto gebückter, dunkler und schattiger.
-      const alt=st==="alt", sd=shadeC(L.shirt,.82), brow=shadeC(alt?"#8A8780":L.hair,.7);
-      const tilt=[7,4,2,0,0][t], lean=[18,11,5,1,0][t], drop=[3,2,1,0,0][t];
-      const cheer=t===4&&(r.cheer||(typeof S!=="undefined"&&S&&S.glueck>=100&&!r.lvFull));   // Arme hoch nur bei 100 % Inselglück
-      const hd=`translate(${(lean*.16).toFixed(2)} ${drop}) rotate(${lean} 0 -13) translate(0 -20) scale(1.24) translate(0 16)`;
-      const body=`M-6.4 0q0-13 6.4-13.4q6.4.4 6.4 13.4z`;
-      const arms=t===0?`<path d="M-5.4 -10q-1.6 3.4 2.6 4.6M5.4 -10q1.6 3.4-2.6 4.6" stroke="${sd}" stroke-width="2.2" fill="none" stroke-linecap="round"/><g transform="translate(0 -6.4) rotate(12)"><rect x="-2" y="-2.8" width="4" height="5.6" rx=".8" fill="#232637"/></g>`
-        :cheer?`<path d="M-5.6 -10l-4.4-6M5.6 -10l4.4-6" stroke="${sd}" stroke-width="2.3" stroke-linecap="round"/><circle cx="-10.4" cy="-16.6" r="1.2" fill="${L.skin}"/><circle cx="10.4" cy="-16.6" r="1.2" fill="${L.skin}"/>`
-        :`<path d="M-5.6 -10q-1.6 ${Math.max(1,4-t)} -1 ${Math.max(4,7-t)}M5.6 -10q1.6 ${Math.max(1,4-t)} 1 ${Math.max(4,7-t)}" stroke="${sd}" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="-6.6" cy="${-10+Math.max(4,7-t)}" r="1.05" fill="${L.skin}"/><circle cx="6.6" cy="${-10+Math.max(4,7-t)}" r="1.05" fill="${L.skin}"/>`;
-      const head=`${hair.back}<circle cx="0" cy="-16" r="5" fill="${L.skin}"/>${hair.front}`;
-      const face=t<=2?(t===2?`<path d="M-1.2 -13.1h2.4" stroke="#2A1E1A" stroke-width=".5" stroke-linecap="round"/>`:"")
-        :`<circle cx="-1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="1.8" cy="-16.3" r=".7" fill="#14151F"/><circle cx="-1.55" cy="-16.55" r=".23" fill="#fff"/><circle cx="2.05" cy="-16.55" r=".23" fill="#fff"/>
-          ${sad?`<path d="M-2.8 -18.4l1.5.5M2.8 -18.4l-1.5.5" stroke="${brow}" stroke-width=".5" stroke-linecap="round"/>`:`<path d="M-2.7 -18.1l1.5-.25M1.2 -18.35l1.5.25" stroke="${brow}" stroke-width=".5" stroke-linecap="round"/>`}
-          <circle cx="-3.2" cy="-14" r=".9" fill="#FF9C7A" opacity=".5"/><circle cx="3.2" cy="-14" r=".9" fill="#FF9C7A" opacity=".5"/>
-          ${sad?`<path d="M-1.3 -13.2q1.3-.9 2.6 0" stroke="#5A3A2A" stroke-width=".6" fill="none" stroke-linecap="round"/>`:`<path d="M-1.45 -14q1.45 ${cheer?1.6:1.1} 2.9 0" stroke="#5A3A2A" stroke-width=".6" fill="${cheer?"#7A2032":"none"}" stroke-linecap="round"/>`}`;
-      // heller Umriss, damit man die Schatten auch im Dunkeln erkennt (wird mit der Farbe dünner)
-      const rim=t<3?`<g class="lv-rim" style="--rw:${[.55,.55,.37][t]}px"><path d="${body}"/><g transform="${hd}">${hair.back}<circle cx="0" cy="-16" r="5"/>${hair.front}</g></g>`:"";
-      const eyeC=LV_EYES[lookIdx(r).eye%LV_EYES.length];
-      const glow=t===0?`<g transform="${hd}"><path d="M-2.9 -15.6h1.9M1 -15.6h1.9" stroke="#9CDCFF" stroke-width=".9" filter="url(#lvGlow)"/><ellipse cx="0" cy="-12.8" rx="5.2" ry="3.4" fill="#9CDCFF" opacity=".38" filter="url(#lvGlow)"/></g>
-          <g transform="translate(0 -6.4) rotate(12)"><rect x="-1.4" y="-2.2" width="2.8" height="4" rx=".3" fill="#CFF3FF" filter="url(#lvGlow)"/></g>`
-        :t===1?`<g transform="${hd}" filter="url(#lvGlow)"><path d="M-3.05 -16.3a1.15 1.15 0 0 0 2.3 0zM.75 -16.3a1.15 1.15 0 0 0 2.3 0z" fill="${eyeC}"/></g>`
-        :t===2?`<g transform="${hd}"><g filter="url(#lvGlow)" opacity=".75"><circle cx="-1.9" cy="-16.4" r=".95" fill="${eyeC}"/><circle cx="1.9" cy="-16.4" r=".95" fill="${eyeC}"/></g><circle cx="-1.9" cy="-16.4" r=".48" fill="#14151F"/><circle cx="1.9" cy="-16.4" r=".48" fill="#14151F"/></g>`:"";
-      return `<g transform="translate(${x} ${y})"><title>${esc(r.name)}${r.phone?" (am Handy)":t<4?` (${LV_NAMES[t]})`:""}</title><ellipse cx="0" cy=".4" rx="7" ry="1.2" fill="#000" opacity="${t<2?.3:.18}"/><g transform="rotate(${tilt})">${t<4?`<g filter="url(#lv${t})">`:""}
-        ${alt?`<path d="M8.4 0v-8q0-1.8-1.8-1.8" stroke="#8A5A3B" stroke-width="1.1" fill="none" stroke-linecap="round"/>`:""}
-        <path d="M-2.4 -1v1.6M2.4 -1v1.6" stroke="${L.pants}" stroke-width="2" stroke-linecap="round"/><path d="${body}" fill="${L.shirt}"/>${L.pat?`<g clip-path="url(#lvBody)">${patSvg(L.pat,L.shirt,r.name)}</g>`:""}<g transform="translate(0 -2.2)">${acc.body}</g>${arms}
-        <g transform="${hd}">${head}${beardSvg(L.beard,L.hair)}${face}${acc.head}
-          ${r.retired?`<path d="M-3.6 -16.4h2.6M1 -16.4h2.6M-1 -16.4h2" stroke="#3A3D58" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/><circle cx="1.8" cy="-16.3" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/>`:""}</g>${t<4?"</g>":""}${rim}${glow}</g>${cheer?LV_SPARK_BIG:""}</g>`;
-    }
-    return `<g transform="translate(${x} ${y}) scale(${kid})"${t<4?` filter="url(#lv${t})"`:""}><title>${esc(r.name)}</title>
-      <path d="M-2.4 -3.4v3.2M2.4 -3.4v3.2" stroke="${L.pants}" stroke-width="2.4" stroke-linecap="round"/>
-      <path d="M-6 -2.6c0-6 2.4-8.6 6-8.6s6 2.6 6 8.6z" fill="${L.shirt}"/>${acc.body}
-      ${st==="kind"?`<g transform="translate(0 -12) scale(1.18) translate(0 12)">`:""}${hair.back}<circle cx="0" cy="-16" r="5" fill="${L.skin}"/>${hair.front}
-      <circle cx="-1.8" cy="-15.6" r=".75" fill="#14151F"/><circle cx="1.8" cy="-15.6" r=".75" fill="#14151F"/>
-      <circle cx="-3.2" cy="-13.8" r="1" fill="#FF9C7A" opacity=".35"/><circle cx="3.2" cy="-13.8" r="1" fill="#FF9C7A" opacity=".35"/>${mouth}${acc.head}
-      ${r.retired?`<path d="M-3.6 -16.4h2.6M1 -16.4h2.6M-1 -16.4h2" stroke="#3A3D58" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-16" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/><circle cx="1.8" cy="-16" r="1.5" fill="none" stroke="#3A3D58" stroke-width=".5"/>`:""}${st==="kind"?"</g>":""}
-      ${st==="alt"?`<path d="M7.4 0v-9.4q0-1.8-1.8-1.8" stroke="#8A5A3B" stroke-width="1.1" fill="none" stroke-linecap="round"/>`:""}${r.phone?PHONE_FIG:""}</g>`;
+    if(r.sick) return `<g transform="translate(${x} ${y}) scale(${kid})"><title>${esc(r.name)} (krank: ${esc(r.sick.kind)})</title><rect x="-9" y="-6" width="18" height="6" rx="2" fill="#8A5A3B"/><rect x="-8" y="-9" width="16" height="5" rx="2" fill="#9CC8EE"/><circle cx="-6" cy="-10" r="4.4" fill="${charOf(r).o.fur}"/><path d="M-7.4 -10.4h1.2M-5 -10.4h1.2" stroke="#14151F" stroke-width=".6"/><circle cx="-8" cy="-9" r="1" fill="#E5484D" opacity=".7"/><text x="2" y="-12" font-size="6" fill="#F3F1EA" font-family="Manrope, sans-serif">z</text></g>`;
+    // Inselbewohner aus dem Figurenkonzept (js/bewohner.js): beim Ankommen Smombie und Schatten, danach Gefühle nach Inselglück
+    const t=lvOf(r), md=moodOf(r), ch=charOf(r), kidS=st==="baby"?.55:st==="kind"?.74:1, kidish=st==="baby"||st==="kind";
+    const cheer=t===4&&!kidish&&(r.cheer||(typeof S!=="undefined"&&S&&S.glueck>=100&&!r.lvFull));   // Arme hoch nur bei 100 % Inselglück
+    const hatOn=L.acc.some(a=>HAT_ACC.includes(a));
+    const accHead=acc.head?`<g transform="translate(0 -66) scale(6) translate(0 16)">${acc.head}</g>`:"";
+    const accBody=acc.body?`<g transform="scale(3) translate(0 -2.2)">${acc.body}</g>`:"";
+    const pat=L.pat&&!kidish?`<g clip-path="url(#bwBody)"><g transform="scale(3 3.1)">${patSvg(L.pat,ch.o.cloth,r.name)}</g></g>`:"";
+    const E=BEW.eyeOf(ch), eyeC=LV_EYES[lookIdx(r).eye%LV_EYES.length];
+    const specs=r.retired&&t===4?[E.l,E.r].map(ex=>`<circle cx="${ex}" cy="${E.y}" r="${7.5*E.s}" fill="none" stroke="#3A3D58" stroke-width="2"/>`).join("")+`<path d="M${E.l+7.5*E.s} ${E.y}H${E.r-7.5*E.s}" stroke="#3A3D58" stroke-width="2"/>`:"";
+    const inner=BEW.draw(ch,{mood:t===4?md:null,cheer,noItem:kidish||t<=1,noTop:kidish||hatOn,accHead,accBody,pat,blank:t<=2});
+    const tilt=t<4?[7,4,2,0][t]:md===0?3:0;
+    const rain=t===4&&md===0&&!r.lvFull?`<g class="mood-rain">${BEW.rain}</g>`:"";
+    return `<g transform="translate(${x} ${y})"><title>${esc(r.name)}${r.phone?" (am Handy)":t<4?` (${LV_NAMES[t]})`:""}</title><ellipse cx="0" cy=".4" rx="${8*kidS}" ry="1.2" fill="#000" opacity="${t<2?.3:.18}"/>
+      ${st==="alt"?`<path d="M9.4 0v-8q0-1.8-1.8-1.8" stroke="#8A5A3B" stroke-width="1.1" fill="none" stroke-linecap="round"/>`:""}
+      <g transform="rotate(${tilt}) scale(${(BEW_K*kidS).toFixed(3)})">${t<4?`<g filter="url(#lv${t})">`:""}${inner}${specs}${t<4?"</g>":""}${BEW.glow(ch,t,eyeC)}${rain}</g>${cheer?LV_SPARK_BIG:""}</g>`;
   }
   const s=tierScale(r);
   return `<g transform="translate(${x} ${y}) scale(${s})"><title>${esc(r.name)} (${esc(r.art)})</title>${animalSvg(r.art,animalVar(r))}${gearSvg(r.art,r.gear)}</g>`;
@@ -3282,6 +3266,7 @@ function viewHeute(){
       <span class="tgoal" style="left:${(S.budget/smax*100).toFixed(1)}%"><b>Ziel ${hm(S.budget)}</b></span></div>
     <div class="tticks">${[0,1,2,3].map(k=>`<span>${Math.round(smax*k/3/60)} h</span>`).join("")}</div>
     <p class="live-prev" id="liveTxt" aria-live="polite"></p>
+    ${moodRow("Wie war der Tag?","data-mood",MOOD_PICK)}
     ${feature("monster")?`<details><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px">oder pro App eintragen ›</summary>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px">${S.apps.map(a=>`<label class="field" for="app_${a.id}" style="font-size:13px">${esc(a.name)} <span class="muted" style="font-weight:500">Limit ${a.limit} min</span><input id="app_${a.id}" type="number" min="0" max="1440" inputmode="numeric" placeholder="Minuten"></label>`).join("")}</div>
     </details>`:""}
@@ -3405,7 +3390,7 @@ function whisperSheet(){
   sheet(`<p class="label">Inselgeflüster</p><h2>Was heute erzählt wird</h2><div class="whisper" style="display:flex;flex-direction:column;gap:10px">${whisperRow(null,lucLine())}${whispers().map(w=>whisperRow(w.r,w.t)).join("")}</div><button class="btn" data-ok>Schließen</button>`);
 }
 /* Entwicklermodus: 7-mal auf die Versionszeile in den Einstellungen tippen (lokal immer an) */
-const APP_VERSION="1.94";
+const APP_VERSION="2.00";
 // Entwicklermodus: per Schalter (7× auf „Version“) oder lokal im Browser. Die iPhone-App läuft auch unter
 // „localhost“ (capacitor://localhost), dort zählt nur der Schalter, sonst sähen alle den Entwickler-Bereich.
 function devMode(){try{const C=window.Capacitor, app=!!(C&&C.isNativePlatform&&C.isNativePlatform());
@@ -3570,15 +3555,15 @@ function feedSheet(key){
   document.querySelectorAll("#modalRoot [data-ff]").forEach(b=>b.onclick=()=>{filt=b.dataset.ff;shown=30;draw()});
   draw();
 }
+/* Sammlung: welche Figuren schon auf der Insel gelebt haben, nach Seltenheit */
 function viewArten(){
-  const lived=new Set(S.residents.filter(r=>r.kind==="tier").map(r=>r.art)), seen=new Set([...lived].concat(S.seenArts||[]));
-  const all=LAND.concat(SEA).concat(FAR_ANIMALS);
-  return `<div class="card"><div class="row between"><p class="label">Tierarten entdeckt</p><span class="small muted num">${all.filter(a=>seen.has(a)).length} / ${all.length}</span></div>
-  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">${all.map(a=>{const ok=seen.has(a);
-    return `<div style="background:var(--ground);border-radius:14px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;${ok?"":"opacity:.4"}">
-      <svg width="48" height="34" viewBox="${artVB(a,48/34)}" aria-hidden="true">${ok?animalSvg(a):`<g opacity=".5" style="filter:brightness(0) invert(.45)">${animalSvg(a)}</g>`}</svg>
-      <span style="font-size:${ok&&a.length>9?"9.5px":"11px"};letter-spacing:${ok&&a.length>9?"-.2px":"0"};font-weight:700;text-align:center;line-height:1.2;max-width:100%">${ok?(a==="Meerschweinchen"?"Meer&shy;schweinchen":a):"?"}</span>${ok&&!lived.has(a)?`<span style="font-size:10px;color:var(--lime);font-weight:700">zu Besuch</span>`:""}</div>`}).join("")}</div>
-  <p class="small muted">Delfine und Wale kommen erst, wenn der Leuchtturm steht. Papagei, Elch, Kamel und Eisbär leben nur in fernen Inselwelten.</p></div>`;
+  const met=new Set(S.residents.filter(r=>r.kind==="mensch"&&r.ch).map(r=>r.ch)), all=BEW.ALL.slice().sort((a,b)=>a.r-b.r);
+  const RC=["#A4A6BD","#C8F169","#7FD4E8","#B9A6FF","#FFB86B"];
+  return `<div class="card"><div class="row between"><p class="label">Bewohner entdeckt</p><span class="small muted num">${all.filter(f=>met.has(f.n)).length} / ${all.length}</span></div>
+  <div class="char-grid">${all.map(f=>{const ok=met.has(f.n);
+    return `<div class="char-cell${ok?"":" off"}"><svg width="44" height="50" viewBox="-70 -150 140 158" aria-hidden="true">${ok?BEW.draw(f,{mood:3}):`<g style="filter:brightness(0) invert(.35)">${BEW.draw(f,{mood:3,noItem:1})}</g>`}</svg>
+      <span class="char-n">${ok?esc(f.n):"?"}</span><span class="char-r" style="color:${RC[f.r]}">${"★".repeat(f.r+1)}</span></div>`}).join("")}</div>
+  <p class="small muted">Seltene Figuren ziehen nur selten ein. Haustiere bringen die Figuren selbst mit.</p></div>`;
 }
 /* Tab Zeit: gewonnene Zeit mit Wochenbalken, Inseljahr als Kalender, Umrechnungen als Sammelkarten */
 let zeitPage=0, zeitSel=null;
@@ -3895,7 +3880,7 @@ function viewGemeinsam(){
   const GOAL=100*60;
   const jt=JOINT?JOINT.total:0;
   const canSail=has("schiff")||S.testmode;
-  return `<div class="card"><p class="label">Gemeinsames Groẞprojekt</p><p><b>Brücke der Freundschaft</b></p>
+  return `<div class="card"><p class="label">Gemeinsames Großprojekt</p><p><b>Brücke der Freundschaft</b></p>
     <div class="bar"><i style="width:${Math.min(100,jt/GOAL*100)}%;background:var(--amber)"></i></div>
     <p class="small muted">${JOINT?`${hm(jt)} von 100 h, gesammelt von ${JOINT.n} ${JOINT.n===1?"Insel":"Inseln"}. Jede gesparte Minute zählt, ohne Rangliste.`:"Wird geladen …"}</p></div>
   <div class="card"><p class="label">Inseln deiner Freund:innen</p>
@@ -4128,7 +4113,7 @@ function devSimDay(bad){
     if(r.kind!=="mensch"||r.status==="weg") return;
     const t=lvOf(r);
     if(r.phone&&!b.phone) notes.push("📱 "+r.name+" hängt am Handy");
-    else if(t!==b.lv) notes.push((t>b.lv?"⬆️ ":"⬇️ ")+r.name+": "+(t===4?"wieder Mensch ✨":LV_NAMES[t]));
+    else if(t!==b.lv) notes.push((t>b.lv?"⬆️ ":"⬇️ ")+r.name+": "+(t===4?"angekommen ✨":LV_NAMES[t]));
   });
   devLast={bad,day:S.dayCount,g0,g1:S.glueck,notes};
 }
@@ -4230,8 +4215,12 @@ function bind(){
     const h=+($("#inH").value||0), m=+($("#inM").value||0);
     const min=clamp(h*60+m,0,1440);
     const apps={}; S.apps.forEach(a=>{const el=$("#app_"+a.id);if(el&&el.value!=="")apps[a.id]=clamp(+el.value,0,1440)});
+    const d=nextDay(), mood=MOOD_PICK; MOOD_PICK=0;
     closeDay(min,[],apps);
+    if(mood) moodSet(d,mood);
   };
+  document.querySelectorAll("[data-mood]").forEach(b=>b.onclick=()=>{const v=+b.dataset.mood; MOOD_PICK=MOOD_PICK===v?0:v;
+    document.querySelectorAll("[data-mood]").forEach(x=>{const on=+x.dataset.mood===MOOD_PICK; x.classList.toggle("on",on); x.setAttribute("aria-pressed",on)})});
   const tm=$("#tm"); if(tm) tm.onchange=()=>{S.testmode=tm.checked;devLast=null;save();
     // Beim Einschalten direkt zur Insel, damit man sieht, was die Testleiste bewirkt
     if(S.testmode){closeModal();tab="heute";render();window.scrollTo(0,0);toast("Testmodus an: Leiste unten")} else {render();if(tm.closest("#modalRoot"))settingsSheet()}};
@@ -4650,7 +4639,7 @@ function showPending(){
     $("#modalRoot").innerHTML=`<div class="modal"><div class="sheet" role="dialog" aria-modal="true">
       <div class="joker-big" aria-hidden="true">🃏</div>
       <p class="label" style="color:var(--amber)">Deine Serie ist in Gefahr</p><h2>Joker einsetzen?</h2>
-      <p class="muted">Heute warst du über deinem Budget. Damit würde deine Serie von <b style="color:var(--ink)">${ev.streak} Tagen</b> reißen. Mit dem Joker bleibt sie bestehen.</p>
+      <p class="muted">Heute warst du über deinem Budget. Damit würde deine Serie von <b style="color:var(--ink)">${ev.streak===1?"1 Tag":ev.streak+" Tagen"}</b> reißen. Mit dem Joker bleibt sie bestehen.</p>
       <p class="small muted">Du hast einen Joker pro Woche. Setzt du ihn jetzt nicht ein, kannst du ihn bis Sonntag für einen anderen Tag aufheben.</p>
       <button class="btn" id="jkYes">Joker einsetzen</button><button class="btn ghost" id="jkNo">Aufheben</button></div></div>`;
     $("#jkYes").onclick=()=>{stat("joker_ja");S.jokerWk=ev.wk;S.budgetStreak=ev.streak;log("Joker eingesetzt: Deine Serie von "+ev.streak+" Tagen im Budget bleibt bestehen.","info");
@@ -4882,18 +4871,56 @@ function showPending(){
   if(ev.type==="kapsel"){const c=S.capsules.find(x=>x.id===ev.id);if(c&&plusActive()&&wrapDays(c.month)>=WRAP_MIN.m) return wrapSheet(c.month);   // Plus: Monatsrückblick als Story
     if(c) return capsuleSheet(c,true);return showPending()}
   if(ev.type==="boat"){
-    const crew=ev.crew?S.residents.find(x=>x.id===ev.crew):null;
+    const crew=ev.crew?S.residents.find(x=>x.id===ev.crew):null, j=ev.joint;
+    if(ev.sea>=2){   // zweimal trotzdem geöffnet: gekentert, keine Ehrlichkeitsfrage nötig
+      boatHonest(false,ev.dur,ev.crew,null,"",false,true); if(j) jointReport(j,false);
+      return sheet(`<div class="anim">${base(`<g class="bob"><path d="M214 140l30 6-4 8-28-4z" fill="#FF9C7A"/><path d="M226 142l10-22 6 24z" fill="#F3F1EA"/></g>`,false)}</div>
+        <p class="label" style="color:var(--coral)">Gekentert</p><h2>Der Fang ist über Bord</h2>
+        <p class="muted">Während der Fahrt hast du ${ev.sea}× eine gesperrte App trotzdem geöffnet. Beim ersten Mal geriet das Boot in Seenot, beim zweiten Mal ist es gekentert.${j?" Auch "+esc(j.name)+" kommt ohne Fang zurück.":""}</p>
+        ${saysHtml("bay","Alle sind heil an Land. Der Fisch nicht. Nächstes Mal halten wir zusammen durch, ja?")}
+        <button class="btn" data-ok>Zurück zur Insel</button>`);
+    }
     $("#modalRoot").innerHTML=`<div class="modal"><div class="sheet" role="dialog" aria-modal="true">
       <div class="anim">${base(boat(crew?[crew]:[],"sail-in"),false)}</div>
       <p class="label" style="color:var(--lilac)">Das Boot ist zurück</p><h2>${ev.dur} Minuten Fokus${ev.cat?": "+esc(focusCat(ev.cat)[1]):""}</h2>
+      ${ev.sea===1?`<p class="small" style="color:var(--amber)">⛵ Einmal Seenot: Du hast zwischendurch eine gesperrte App geöffnet. Das Boot hat es gerade noch zurück geschafft.</p>`:""}
+      ${j?`<p class="small" style="color:var(--lime)">Gemeinsame Fahrt mit ${esc(j.name)}: Den Fang gibt es, sobald klar ist, dass ihr beide durchgehalten habt.</p>`:""}
       ${ev.task?`<label class="check" for="boatDone" style="background:var(--ground);border-radius:14px;padding:10px 12px;align-items:flex-start"><input type="checkbox" id="boatDone"><span>Geschafft: <b>${esc(ev.task)}</b><br><span class="small muted">+${Math.round(ev.dur/5)} Punkte und +2 % Glück extra</span></span></label>`:""}
-      <p class="muted">${ev.left?"Du hast die App zwischendurch verlassen. ":""}Ehrlich gefragt: Hast du in der Zeit andere Apps benutzt?</p>
+      <p class="muted">${ev.sea?"Und abgesehen davon: Hast du in der Zeit andere Apps benutzt?":`${ev.left?"Du hast die App zwischendurch verlassen. ":""}Ehrlich gefragt: Hast du in der Zeit andere Apps benutzt?`}</p>
       <button class="btn" id="boatYes">Nein, Handy lag weg</button>
       <button class="btn ghost" id="boatNo">Doch, kurz</button></div></div>`;
     const dn=()=>{const c=$("#boatDone");return !!(c&&c.checked)};
-    $("#boatYes").onclick=()=>{boatHonest(true,ev.dur,ev.crew,ev.cat,ev.task,dn());closeModal();render();showPending()};
-    $("#boatNo").onclick=()=>{boatHonest(false,ev.dur,ev.crew);closeModal();render();showPending()};
+    $("#boatYes").onclick=()=>{if(j) jointWait(j,ev,dn()); else boatHonest(true,ev.dur,ev.crew,ev.cat,ev.task,dn());closeModal();render();showPending()};
+    $("#boatNo").onclick=()=>{boatHonest(false,ev.dur,ev.crew);if(j)jointReport(j,false);closeModal();render();showPending()};
     return;
+  }
+  if(ev.type==="boatInv"){
+    if(S.boat||ev.until-Date.now()<60000){S.jointSeen=(S.jointSeen||[]).concat([ev.id]).slice(-30); save(); return showPending()}
+    const left=Math.ceil((ev.until-Date.now())/60000);
+    sheet(`<div style="align-self:center">${avatarSvg(ev.avatar||"Ziege",64)}</div><p class="label" style="color:var(--lime);text-align:center">Gemeinsame Bootsfahrt</p>
+      <h2 style="text-align:center">${esc(ev.name)} lädt dich aufs Boot ein</h2>
+      <p class="muted">${esc(ev.name)} ist schon draußen, noch ${left} Minuten. Greift eine von euch zum Handy, kommen beide ohne Fang zurück. Haltet ihr durch, gibt es Doppelfang.</p>
+      <button class="btn" id="jYes">Mitfahren · ${left} min</button><button class="btn ghost" id="jNo">Diesmal nicht</button>`);
+    const seen=()=>{S.jointSeen=(S.jointSeen||[]).concat([ev.id]).slice(-30)};
+    $("#jNo").onclick=()=>{seen(); save(); closeModal(); render(); showPending()};
+    $("#jYes").onclick=()=>{seen(); closeModal();
+      const m=Math.ceil((ev.until-Date.now())/60000); if(m<1){save(); toast("Das Boot ist schon zurück."); return render()}
+      S.bSt={id:ev.id,st:"fahrt",at:Date.now()}; startBoat(m,"ruhe","",{id:ev.id,vs:ev.vs,name:ev.name}); stat("boot_gemeinsam_mit"); netSync()};
+    return;
+  }
+  if(ev.type==="jointEnd"){
+    const ok=ev.res==="ok", weg=ev.res==="weg";
+    return sheet(`<p class="label" style="color:${weg?"var(--coral)":"var(--lime)"}">Gemeinsame Bootsfahrt</p>
+      <h2>${ok?"Doppelfang mit "+esc(ev.name)+"!":weg?"Der Fang ist über Bord":esc(ev.name)+" ist nicht mitgefahren"}</h2>
+      <p class="muted">${ok?`Ihr habt beide durchgehalten. Dafür gibt es den vollen Fang und +${ev.bonus} Punkte extra.`:weg?`${esc(ev.name)} hat zwischendurch zum Handy gegriffen. Diesmal kommt ihr beide ohne Fang zurück.`:"Kein Problem: Dein Fang gehört ganz dir."}</p>
+      ${saysHtml(weg?"luc":"bay",ok?"Zwei Boote, null Handys. So sieht eine Insel aus, die zusammenhält.":weg?"Teamwork. Ihr seid zusammen untergegangen. Romantisch, irgendwie.":"Allein fischen ist auch schön. Nächstes Mal vielleicht zu zweit.")}
+      <button class="btn" data-ok>Zur Insel</button>`);
+  }
+  if(ev.type==="moodInsight"){
+    return sheet(`<p class="label" style="color:var(--amber)">Was Mr. Bay aufgefallen ist</p><h2>Weniger Handy, bessere Laune</h2>
+      <div class="mood-cmp"><div><b style="color:var(--lime)">${ev.g[0]} von ${ev.g[1]}</b><span>Tagen im Ziel warst du gut drauf</span></div><div><b style="color:var(--coral)">${ev.b[0]} von ${ev.b[1]}</b><span>Tagen über dem Ziel</span></div></div>
+      ${saysHtml("bay","Ich hab mitgezählt. An Tagen mit weniger Handy geht es dir besser. Ich sag ja nur. Und ich freu mich für dich.")}
+      <button class="btn" data-ok>Gut zu wissen</button>`);
   }
   if(ev.type==="welcome"){
     const g=ev.guard?S.residents.find(x=>x.id===ev.guard):null;
@@ -4942,7 +4969,7 @@ function showPending(){
   }
   if(ev.type==="project"){
     const p=projById(ev.id);
-    return sheet(`${scene}<p class="label" style="color:var(--lime)">Groẞprojekt fertig</p><h2>${esc(p.name)} gebaut!</h2><p class="muted">${esc(p.text)}.</p><button class="btn" data-ok>Zur Insel</button>`);
+    return sheet(`${scene}<p class="label" style="color:var(--lime)">Großprojekt fertig</p><h2>${esc(p.name)} gebaut!</h2><p class="muted">${esc(p.text)}.</p><button class="btn" data-ok>Zur Insel</button>`);
   }
   showPending();
 }
@@ -4958,8 +4985,8 @@ function nameSheet(ev){
   let head="", text="";
   if(ev.type==="arrival"){
     const partner=ev.partner?S.residents.find(x=>x.id===ev.partner):null;
-    head=r.kind==="mensch"?"Jemand Neues zieht ein":isSea(r)?artikel(r.art,true)+" "+r.art+" ist dem Leuchtturm gefolgt":"Neu auf der Insel: "+artikel(r.art)+" "+r.art;
-    text=(r.owner?"Gehört ab jetzt zu "+((S.residents.find(x=>x.id===r.owner)||{}).name||"")+". ":"")+(r.kind==="mensch"?"Arbeitet als "+jobName(r.job)+", "+traitName(r.trait)+". "+(r.phone?"Hat das Handy vom Festland mitgebracht. Ein guter Tag holt "+r.name+" davon weg. ":""):"")+"Deine Insel war mehrere Tage glücklich. Das hat sich herumgesprochen."+(partner?" Und: "+partner.name+" ist nicht mehr allein.":"");
+    head=r.kind==="mensch"?"Neu auf der Insel: "+r.name:isSea(r)?artikel(r.art,true)+" "+r.art+" ist dem Leuchtturm gefolgt":"Neu auf der Insel: "+artikel(r.art)+" "+r.art;
+    text=(r.owner?"Gehört ab jetzt zu "+((S.residents.find(x=>x.id===r.owner)||{}).name||"")+". ":"")+(r.kind==="mensch"?"Arbeitet als "+jobName(r.job)+", "+traitName(r.trait)+". "+(r.phone?"Hat das Handy vom Festland mitgebracht. Nach drei guten Tagen ist "+r.name+" angekommen. ":""):"")+"Deine Insel war mehrere Tage glücklich. Das hat sich herumgesprochen."+(partner?" Und: "+partner.name+" ist nicht mehr allein.":"");
   } else if(ev.type==="birth"){
     const ps=ev.parents.map(id=>S.residents.find(x=>x.id===id)).filter(Boolean);
     head="Nachwuchs bei "+ps.map(p=>p.name).join(" & ")+"!";
@@ -4968,11 +4995,11 @@ function nameSheet(ev){
   const list=r.kind==="mensch"?HUMAN_NAMES:ANIMAL_NAMES;
   const draft=r.kind==="mensch"?lookIdx(r):tierDraft(r);
   sheet(`${ev.type==="rename"?"":`<div class="anim">${animScene(ev)}</div>`}<p class="label" style="color:var(--lime)">${ev.type==="rename"?"Name und Aussehen":ev.type==="birth"?"Nachwuchs":"Neue Bewohner"}</p>
-    <h2>${esc(head)}</h2><p class="muted">${esc(text)}</p>
+    <h2>${esc(head)}</h2>${r.kind==="mensch"&&ev.type==="arrival"?(c=>`<p class="char-tag"><span>${esc(c.sp.split(" · ")[0])}</span> <b style="color:${["#9FD9A0","#7FC4FF","#B6A4FF","#FFC85C","#FF8FD8"][c.r]}">${"★".repeat(c.r+1)} ${esc(BEW.RAR[c.r])}</b></p>`)(charOf(r)):""}<p class="muted">${esc(text)}</p>
     <label class="field" for="nameIn">Wie soll ${r.kind==="mensch"?"die Person":"das Tier"} heißen?</label>
     <div class="row"><input id="nameIn" type="text" maxlength="20" value="${esc(r.name)}"><button class="iconbtn" id="dice" aria-label="Zufälligen Namen würfeln"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B6A4FF" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.3" fill="#B6A4FF"/><circle cx="15" cy="15" r="1.3" fill="#B6A4FF"/><circle cx="15" cy="9" r="1.3" fill="#B6A4FF"/><circle cx="9" cy="15" r="1.3" fill="#B6A4FF"/></svg></button></div>
-    ${lookEditor(r,draft)}${r.kind==="mensch"&&lvOf(r)<4?`<p class="small muted lv-hint">✨ So sieht ${esc(r.name)} aus, wenn die Farbe ganz zurück ist. Gerade: <b>${LV_NAMES[lvOf(r)]}</b>. Gute Tage bringen sie zurück.</p>`:""}
-    ${r.kind==="tier"&&!isSea(r)&&adults().length?`<label class="field" for="ownSel">Gehört zu<select id="ownSel" style="height:52px;border:1.5px solid var(--line);border-radius:16px;background:var(--ground);color:var(--ink);font:700 17px var(--body);padding:0 12px">${adults().map(a=>`<option value="${a.id}" ${a.id===r.owner?"selected":""}>${esc(a.name)}</option>`).join("")}<option value="" ${r.owner?"":"selected"}>allen zusammen</option></select></label>`:""}
+    ${lookEditor(r,draft)}${r.kind==="mensch"&&lvOf(r)<4?`<p class="small muted lv-hint">✨ So sieht ${esc(r.name)} aus, wenn ${esc(r.name)} angekommen ist. Gerade: <b>${LV_NAMES[lvOf(r)]}</b>. ${arrLeft(r)===1?"Noch 1 guter Tag.":"Noch "+arrLeft(r)+" gute Tage."}</p>`:""}
+    ${r.kind==="tier"&&!isSea(r)&&adults().length?`<label class="field" for="ownSel">Gehört zu<select id="ownSel" style="height:52px;border:1.5px solid var(--line);border-radius:16px;background:var(--ground);color:var(--ink);font:700 17px var(--body);padding:0 12px">${adults().map(a=>`<option value="${a.id}" ${a.id===r.owner?"selected":""}>${esc(a.name)}</option>`).join("")}</select></label>`:""}
     <button class="btn" id="nameOk">${ev.type==="rename"?"Speichern":"Willkommen heißen"}</button>
     <button class="btn ghost" id="nameNo">${ev.type==="rename"?"Verwerfen":"Änderungen verwerfen"}</button>`);
   const inp=$("#nameIn");
@@ -5007,11 +5034,12 @@ function lookPreview(r,draft){
   const tmp=Object.assign({},r,{sick:null,phone:false,lv:4,lvUp:null,lvFull:true});   // im Editor sieht man immer, wie jemand ganz zurück aussieht
   if(r.kind==="mensch") tmp.look=draft; else {tmp.fur=draft.fur; tmp.gear=tierGear(draft)}
   const adult=r.kind==="mensch"&&stage(r)!=="baby"&&stage(r)!=="kind";
-  const tier=r.kind!=="mensch", main=`<svg width="${tier?124:76}" height="${tier?104:adult?92:78}" viewBox="${r.kind==="mensch"?(stage(r)==="baby"?"-8.5 -15.5 17 17":stage(r)==="kind"?"-12 -25 24 26":"-13.5 -32.4 27 33.4"):tierVB(tmp.art,124/104,tierScale(tmp))}" aria-hidden="true">${figure(tmp,0,0)}</svg>`;
+  const tier=r.kind!=="mensch", main=`<svg width="${tier?124:76}" height="${tier?104:adult?92:78}" viewBox="${r.kind==="mensch"?(stage(r)==="baby"?"-10 -19 20 20":stage(r)==="kind"?"-12 -25 24 26":"-15 -34 30 35"):tierVB(tmp.art,124/104,tierScale(tmp))}" aria-hidden="true">${figure(tmp,0,0)}</svg>`;
   if(!adult) return main;
-  // Kleine Schatten-Vorschau: so leuchten die Augen, solange die Farbe noch fehlt
-  const sh=Object.assign({},tmp,{lv:1,lvFull:false});
-  return main+`<div class="look-shadow"><svg width="40" height="46" viewBox="-11 -31 24 32" aria-hidden="true">${figure(sh,0,0)}</svg><span>als Schatten</span></div>`;
+  // Kleiner Spiegel: beim Ankommen (und bei den Leuchtaugen) der Schatten, danach das Gesicht von heute
+  const arriving=lvOf(r)<4&&!r.lvFull;
+  const sh=arriving?Object.assign({},tmp,{lv:1,lvFull:false,home:false}):Object.assign({},tmp,{lvFull:false,home:true});
+  return main+`<div class="look-shadow"><svg width="40" height="46" viewBox="-13 -39 27 40" aria-hidden="true">${figure(sh,0,0)}</svg><span>${arriving?"beim Ankommen":"heute: "+MOOD_NAMES[moodOf(sh)]}</span></div>`;
 }
 let LOOK_PANE="looks";
 /* Fertige Looks: komplette Stile als Startpunkt, danach in der Umkleide anpassen */
@@ -5022,10 +5050,11 @@ const LOOKS=[["Surfer",{skin:1,style:18,hair:4,shirt:5,pat:7,beard:0,acc:[]}],["
   ["Bücherwurm",{skin:0,style:2,hair:3,shirt:0,pat:5,beard:0,acc:[1,2],accC:8}],["Strandkind",{skin:4,style:4,hair:5,shirt:4,pat:7,beard:0,acc:[3]}],["Bergfex",{skin:1,style:14,hair:3,beard:1,shirt:12,pat:3,acc:[1],accC:8}],["DJ",{skin:5,style:3,hair:9,shirt:14,pat:9,beard:0,acc:[3]}]];
 const UK_PANES=[["looks","✨","Looks"],["gesicht","🙂","Gesicht"],["haare","💇","Haare"],["bart","🧔","Bart"],["shirt","👕","Shirt"],["muster","🎨","Muster"],["extras","🕶️","Extras"],["augen","👁️","Augen"]];
 function ukFig(r,d,ch,s){const t=Object.assign({},r,{sick:null,phone:false,lv:4,lvUp:null,lvFull:true,look:Object.assign({},d,ch)});
-  return `<svg width="${s}" height="${Math.round(s*1.15)}" viewBox="-12.5 -31 25 32" aria-hidden="true">${figure(t,0,0)}</svg>`}
+  return `<svg width="${s}" height="${Math.round(s*1.15)}" viewBox="-15 -34 30 35" aria-hidden="true">${figure(t,0,0)}</svg>`}
 function umkleide(r,d){
-  const kid=stage(r)==="kind", panes=UK_PANES.filter(p=>!kid||!["bart","muster","augen"].includes(p[0]));
-  if(!panes.some(p=>p[0]===LOOK_PANE)) LOOK_PANE="looks";
+  // Die Bewohner haben ihren festen Look aus dem Figurenkonzept: in der Umkleide gibt es nur Extras
+  const kid=stage(r)==="kind", panes=UK_PANES.filter(p=>p[0]==="extras");
+  if(!panes.some(p=>p[0]===LOOK_PANE)) LOOK_PANE="extras";
   const sw=(label,key,list,sel)=>`<div class="sw-row" role="radiogroup" aria-label="${label}"><span class="small muted">${label}</span>${list.map((c,i)=>`<button type="button" class="sw${i===sel?" on":""}" data-look="${key}" data-v="${i}" style="background:${c}" aria-label="${label} ${i+1}" aria-pressed="${i===sel}"></button>`).join("")}</div>`;
   const tiles=(key,names,cur,ch)=>`<div class="uk-grid" role="radiogroup">${names.map((n,i)=>`<button type="button" class="uk-tile${i===cur?" on":""}" data-look="${key}" data-v="${i}" aria-label="${n}" aria-pressed="${i===cur}">${ukFig(r,d,ch(i),62)}</button>`).join("")}</div>`;
   const al=accList(d.acc);
@@ -5037,10 +5066,10 @@ function umkleide(r,d){
     shirt:sw(kid?"Shirt":"Oberteil","shirt",SHIRT,d.shirt),
     muster:`<p class="uk-h">Muster</p>${tiles("pat",PAT_NAMES,(d.pat||0)%PAT_NAMES.length,i=>({pat:i}))}`,
     extras:`<p class="uk-h">Extras <span>mehrere möglich</span></p><div class="uk-grid">${ACC_NAMES.map((n,i)=>{const on=i?al.includes(i):!al.length, pl=ACC_PLUS.has(i); if(pl&&!plusShown()||!on&&!seasonLookOk(i)) return "";return `<button type="button" class="uk-tile${on?" on":""}${pl?" uk-plus":""}" data-look="acc" data-v="${i}" aria-label="${n}${pl&&!plusActive()?" (Plus)":""}" aria-pressed="${on}">${ukFig(r,d,{acc:i?accToggle(al.filter(x=>x!==i),i):[]},62)}<span>${n}</span>${pl?`<i class="uk-star" aria-hidden="true">★</i>`:""}</button>`}).join("")}</div>${sw("Farbe der Extras","accC",SHIRT,d.accC)}`,
-    augen:`${sw("Leuchtaugen (als Schatten)","eye",LV_EYES,(d.eye||0)%LV_EYES.length)}<p class="small muted">So leuchten die Augen, solange die Farbe noch fehlt. Unten links im Spiegel siehst du es.</p>`
+    augen:`${sw("Leuchtaugen (beim Ankommen)","eye",LV_EYES,(d.eye||0)%LV_EYES.length)}<p class="small muted">So leuchten die Augen in den ersten Tagen auf der Insel, solange die Farbe noch fehlt. Unten links im Spiegel siehst du es.</p>`
   }[LOOK_PANE];
   return `<div class="uk"><div class="uk-rail" role="tablist">${panes.map(([k,e,n])=>`<button type="button" role="tab" class="uk-r${k===LOOK_PANE?" on":""}" data-pane="${k}" aria-selected="${k===LOOK_PANE}"><b aria-hidden="true">${e}</b><i>${n}</i></button>`).join("")}</div>
-    <div class="uk-main"><div class="uk-mir"><div class="look-prev" id="lookPrev">${lookPreview(r,d)}</div><button type="button" class="uk-photo" data-photo aria-label="Aussehen aus Foto übernehmen">📷</button><button type="button" class="uk-dice" data-dice aria-label="Zufälliger Look">🎲</button></div>
+    <div class="uk-main"><div class="uk-mir"><div class="look-prev" id="lookPrev">${lookPreview(r,d)}</div><button type="button" class="uk-dice" data-dice aria-label="Zufälliger Look">🎲</button></div>
     ${photoBanner(r,d)}<div class="uk-body">${body}</div></div></div>`;
 }
 /* Umkleide für Tiere: gleicher Aufbau wie bei Menschen (Leiste links, Spiegel, Kacheln) */
@@ -6235,16 +6264,77 @@ async function netSync(){
     const row={owner:N.uid,name:netName(),avatar:netAv(),avg:w.avg,days:w.days,good:w.good,streak:S.budgetStreak,world:curWorld().name,updated:Date.now()};
     row.duel=S.duel&&S.duel.wk===w.wk?S.duel.vs:null;                              // merge-Schreiben: null löscht ein altes Duell
     row.duelOff=S.duelOff&&S.duelOff.wk===w.wk?S.duelOff.vs:null;                  // abgebrochen oder abgelehnt
+    const bi=S.boatInv; row.bInv=bi&&bi.until>Date.now()?{id:bi.id,vs:bi.vs,until:bi.until,dur:bi.dur}:null;   // gemeinsame Bootsfahrt: Einladung
+    row.bSt=S.bSt&&Date.now()-S.bSt.at<JOINT_WAIT?{id:S.bSt.id,st:S.bSt.st}:null;                               // und der eigene Stand
     postsUpdate(); row.ev=S.posts.map(p=>Object.assign({},p));                         // Inselpost: eigene Meilensteine
     const co=S.cheerOut||{}; row.ch=Object.keys(co).filter(k=>co[k].d>=addDays(today(),-7)).slice(0,20).map(k=>({p:k,k:co[k].k,e:co[k].e,d:co[k].d}));
     await N.set("players/"+o.pid,{owner:N.uid,name:row.name,avatar:row.avatar,world:row.world,updated:row.updated});
     await N.set("weeks/"+w.wk+"/ranks/"+o.pid,row);
-    if(o.pub&&w.avg!=null&&w.days>=3){const pub=Object.assign({},row);delete pub.duel;delete pub.duelOff;delete pub.ev;delete pub.ch;await N.set("weeks/"+w.wk+"/public/"+o.pid,pub)}
+    if(o.pub&&w.avg!=null&&w.days>=3){const pub=Object.assign({},row);delete pub.duel;delete pub.duelOff;delete pub.ev;delete pub.ch;delete pub.bInv;delete pub.bSt;await N.set("weeks/"+w.wk+"/public/"+o.pid,pub)}
     else await N.del("weeks/"+w.wk+"/public/"+o.pid).catch(()=>{});
     await netPullFriends();
     await duelCheck();
+    await jointNetCheck(true);
   }catch(e){}
 }
+/* ---------- Gemeinsame Bootsfahrt mit Freund:innen ----------
+   Läuft über die eigene Wochenzeile (weeks/…/ranks/…): bInv = Einladung {id, vs, until, dur}, bSt = eigener Stand {id, st}
+   mit st = fahrt | ok | weg. Greift eine Seite zum Handy, kommen beide ohne Fang zurück; schaffen es beide, gibt es Doppelfang.
+   Fährt die andere Seite nicht mit oder meldet sich 12 Stunden nicht, gibt es den normalen Fang. */
+const JOINT_WAIT=12*3600000;
+function jointSheet(r){
+  sheet(`<p class="label" style="color:var(--lime)">Gemeinsame Bootsfahrt</p><h2>Mit ${esc(r.name||"?")} rausfahren</h2>
+    <p class="muted">Ihr fahrt gleichzeitig raus. Greift eine von euch zum Handy, kommen beide ohne Fang zurück. Haltet ihr beide durch, gibt es Doppelfang.</p>
+    <div class="boat-pick">${[15,25,45,60].map(m=>`<button class="btn secondary" data-jdur="${m}">${m} min</button>`).join("")}</div>
+    <p class="small muted">${esc(r.name||"?")} sieht die Einladung beim nächsten Öffnen von OffLand. Sag am besten kurz Bescheid.</p>
+    <button class="btn ghost" data-ok>Abbrechen</button>`,
+    ()=>document.querySelectorAll("#modalRoot [data-jdur]").forEach(b=>b.onclick=()=>{closeModal();jointStart(r,+b.dataset.jdur)}));
+}
+function jointStart(r,dur){
+  const id=rid().slice(0,10), name=r.name||"?";
+  S.boatInv={id,vs:r.id,name,dur,until:Date.now()+dur*60000}; S.bSt={id,st:"fahrt",at:Date.now()};
+  startBoat(dur,"ruhe","",{id,vs:r.id,name}); stat("boot_gemeinsam");
+  netSync(); toast("Leinen los! Die Einladung an "+name+" ist raus.");
+}
+function jointReport(j,ok){S.bSt={id:j.id,st:ok?"ok":"weg",at:Date.now()}; save(); netSync()}
+function jointWait(j,ev,done){
+  S.jointPend=(S.jointPend||[]).concat([{id:j.id,vs:j.vs,name:j.name,dur:ev.dur,crew:ev.crew,cat:ev.cat,task:ev.task,done:!!done,at:Date.now()}]);
+  log("Das Boot wartet am Steg auf "+j.name+". Den Fang gibt es, sobald ihr beide zurück seid.","info");
+  jointReport(j,true);
+}
+function jointSettle(p,st){
+  S.jointPend=(S.jointPend||[]).filter(x=>x.id!==p.id);
+  if(st==="weg"){log(p.name+" hat zum Handy gegriffen. Euer gemeinsamer Fang ist über Bord.","bad"); S.pending.push({type:"jointEnd",name:p.name,res:"weg"}); return}
+  boatHonest(true,p.dur,p.crew,p.cat,p.task,p.done);
+  if(st==="ok"){const bonus=Math.round(p.dur/2); S.points+=bonus; S.fish+=Math.max(1,Math.round(p.dur/10));
+    log("Doppelfang mit "+p.name+": +"+bonus+" Punkte extra.","good"); S.pending.push({type:"jointEnd",name:p.name,res:"ok",bonus}); return}
+  S.pending.push({type:"jointEnd",name:p.name,res:"solo"});
+}
+let jointAt=0;
+async function jointNetCheck(force){
+  if(!netOn()||(!force&&Date.now()-jointAt<20000)) return;
+  jointAt=Date.now();
+  try{
+    const N=await netInit(), me=S.online.pid, wk=isoWeek(today());
+    const fr=await N.list("players/"+me+"/friends");
+    const rows=(await Promise.all(fr.map(async f=>{const r=await N.get("weeks/"+wk+"/ranks/"+f.id).catch(()=>null); return r?Object.assign({id:f.id},r):null}))).filter(Boolean);
+    let ch=false;
+    for(const p of (S.jointPend||[]).slice()){
+      const r=rows.find(x=>x.id===p.vs), st=r&&r.bSt&&r.bSt.id===p.id?r.bSt.st:null;
+      if(st==="ok"||st==="weg") {jointSettle(p,st); ch=true}
+      else if((!st&&Date.now()-p.at>10*60000)||Date.now()-p.at>JOINT_WAIT) {jointSettle(p,null); ch=true}   // nie mitgefahren oder meldet sich nicht
+    }
+    const seen=S.jointSeen||[];
+    for(const r of rows){
+      const inv=r.bInv; if(!inv||inv.vs!==me||seen.includes(inv.id)||S.boat||inv.until-Date.now()<5*60000) continue;
+      if(S.pending.some(e=>e.type==="boatInv"&&e.id===inv.id)) continue;
+      S.pending.push({type:"boatInv",id:inv.id,vs:r.id,name:r.name||"?",avatar:r.avatar||"Ziege",until:inv.until,dur:inv.dur}); ch=true;
+    }
+    if(ch){save(); render(); showPending()}
+  }catch(e){}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACC&&S&&S.setup) jointNetCheck()});
+setInterval(()=>{if(ACC&&S&&S.jointPend&&S.jointPend.length&&!document.hidden) jointNetCheck()},60000);
 /* neue Freund:innen (z. B. wer uns per Code hinzugefügt hat) übernehmen */
 async function netPullFriends(){
   const N=await netInit(); const fr=await N.list("players/"+S.online.pid+"/friends");
@@ -6477,10 +6567,11 @@ function friendSheet(r){
   sheet(`<div style="align-self:center">${avatarSvg(r.avatar||"Ziege",76)}</div><p class="label" style="color:var(--lime);text-align:center">${esc(r.world||"")}</p><h2 style="text-align:center">${esc(self?"Du":r.name||"?")}</h2>
     <div class="row zt-chips"><div class="cp"><i>Ø diese Woche</i><b>${r.avg!=null?hm(r.avg):"–"}</b></div><div class="cp"><i>Im Ziel</i><b>${r.good||0} von ${r.days||0}</b></div><div class="cp"><i>Serie</i><b style="color:var(--amber)">${r.streak||0}</b></div></div>
     ${last&&!self?`<p class="muted" style="text-align:center">Zuletzt: ${esc(r.name||"?")} ${postText(last)}</p>`:""}
-    ${self?"":`<button class="btn" id="fsCheer">👏 Anfeuern</button>${!dw&&!off?`<button class="btn secondary" id="fsDuel">⚔️ Zum Duell herausfordern</button>`:""}`}
+    ${self?"":`<button class="btn" id="fsCheer">👏 Anfeuern</button>${S.boat?"":`<button class="btn secondary" id="fsBoat">⛵ Gemeinsam rausfahren</button>`}${!dw&&!off?`<button class="btn secondary" id="fsDuel">⚔️ Zum Duell herausfordern</button>`:""}`}
     <button class="btn ghost" data-ok>Schließen</button>`);
   const c=$("#fsCheer"); if(c) c.onclick=()=>{closeModal();cheer(r.id,last?postKey(last):"hi","👏")};
   const d=$("#fsDuel"); if(d) d.onclick=()=>{closeModal();duelChallenge(r)};
+  const jb=$("#fsBoat"); if(jb) jb.onclick=()=>{closeModal();jointSheet(r)};
 }
 function bindFriendsUi(R){
   document.querySelectorAll("#frStories [data-story], #postBox [data-story]").forEach(b=>b.onclick=()=>{const r=R.friends.find(x=>x.id===b.dataset.story||(b.dataset.story==="me"&&x.id===S.online.pid)); if(r) friendSheet(r)});
@@ -6948,9 +7039,34 @@ function morningSheet(ev,scene){
     ${scene}
     <div class="ms-big"><b style="color:${good?"var(--lime)":"var(--coral)"}">${hm(ev.min)}</b><span>${dayLabel(ev.day)} am Handy · ${hm(diff)} ${good?"unter":"über"} dem Ziel</span></div>
     <ul class="ms-list">${items.map(([i,x])=>`<li><i aria-hidden="true">${i}</i><span>${x}</span></li>`).join("")}</ul>
+    ${(S.moods||{})[ev.day]?"":moodRow("Wie war "+(dayLabel(ev.day)==="Gestern"?"gestern":dayLabel(ev.day))+" für dich?","data-mmood",0)}
     ${saysHtml("bay",good?"Schön, dass du da bist. Jetzt aber raus in den Tag, wir kommen klar.":"Gestern war viel Handy. Heute machen wir es besser, ja? Und jetzt raus mit dir.")}
-    <button class="btn" data-ok id="msOk">Danke für die schnelle Übersicht</button>`);
+    <button class="btn" data-ok id="msOk">Danke für die schnelle Übersicht</button>`,
+    ()=>document.querySelectorAll("#modalRoot [data-mmood]").forEach(b=>b.onclick=()=>{moodSet(ev.day,+b.dataset.mmood);
+      document.querySelectorAll("#modalRoot [data-mmood]").forEach(x=>{const on=x===b; x.classList.toggle("on",on); x.setAttribute("aria-pressed",on)})}));
   PEND_BUDGET=0;   // weitere Neuigkeiten beim nächsten Besuch, Entscheidungen (Joker, Vorhaben …) gleich
+}
+/* Stimmung: ein Tipp beim Eintragen (oder morgens in der Zusammenfassung). Nach ein paar Wochen zeigt Mr. Bay,
+   ob es an Tagen im Ziel öfter gut lief. Gespeichert nur auf dem Gerät: S.moods = {Tag: 1 mies, 2 geht so, 3 gut} */
+const MOODS=[[1,"😕","Eher mies"],[2,"😐","Geht so"],[3,"😊","Gut"]];
+let MOOD_PICK=0;
+function moodRow(q,attr,cur){
+  return `<div class="mood-row"><span class="small muted">${q} <span style="font-weight:500">(freiwillig)</span></span>
+    <div class="mood-b" role="group" aria-label="${q}">${MOODS.map(([v,e,n])=>`<button type="button" ${attr}="${v}" class="${cur===v?"on":""}" aria-pressed="${cur===v}" aria-label="${n}" title="${n}">${e}</button>`).join("")}</div></div>`;
+}
+function moodSet(day,v){
+  S.moods=S.moods||{}; S.moods[day]=v;
+  const old=addDays(today(),-120); for(const k in S.moods) if(k<old) delete S.moods[k];
+  stat("stimmung_"+v); moodCheck(); save();
+}
+function moodCheck(){
+  if(S.moodSeen&&S.moodSeen>addDays(today(),-21)) return;   // höchstens alle drei Wochen
+  const M=S.moods||{}, ds=S.days.slice(-60).filter(d=>M[d.day]);
+  const g=ds.filter(d=>d.min<=S.budget), b=ds.filter(d=>d.min>S.budget);
+  if(g.length<4||b.length<3) return;
+  const hg=g.filter(d=>M[d.day]===3).length, hb=b.filter(d=>M[d.day]===3).length;
+  if(hg/g.length-hb/b.length<.2) return;                     // nur zeigen, wenn es wirklich einen Unterschied gibt
+  S.moodSeen=today(); S.pending.push({type:"moodInsight",g:[hg,g.length],b:[hb,b.length]});
 }
 /* Kurz rein, kurz raus: Besuche bis 3 Minuten bringen Punkte (höchstens 5 am Tag). Nach 5 Minuten fragt Lucifer, ob du nicht gehen willst. */
 const KB_MAX=3*60000, KB_DAY=5, KB_PTS=2, LUC_AFTER=5*60000;
@@ -7035,9 +7151,12 @@ Object.assign(ST_SIM,{
   async shieldFocus(){return {}},
   async shieldInfo(){},
   async shieldStats({day}={}){const d=day||today(), t=(S.shield&&S.shield.simDay===d&&S.shield.simCnt)||{res:0,open:0};
-    return {day:d,resisted:t.res,opened:t.open,mode:(S.shield&&S.shield.mode)||"off",unlock:(S.shield&&S.shield.unlock)||5,count:((S.shield&&S.shield.sim)||[]).length}}
+    const u=(S.shield&&S.shield.unlock)||5;
+    return {day:d,resisted:t.res,opened:t.open,mode:(S.shield&&S.shield.mode)||"off",unlock:u,next:shNextUnlock(u,t.open),boatBreaks:(S.boat&&S.boat.simSea)||0,count:((S.shield&&S.shield.sim)||[]).length}}
 });
 function shieldSimCount(kind){const d=today(); S.shield=S.shield||{}; if(S.shield.simDay!==d){S.shield.simDay=d;S.shield.simCnt={res:0,open:0}} S.shield.simCnt[kind]++; save()}
+/* Jede weitere Freigabe am Tag wird kürzer (wie IslandShield.unlockFor): volle Zeit, zwei Drittel, ein Drittel */
+const shNextUnlock=(u,n)=>Math.max(1,Math.round(u*[1,2/3,1/3][Math.min(Math.max(n||0,0),2)]));
 let shieldStatsCache=null, shieldStatsAt=0;
 async function shieldRefresh(force){
   if(!ST||!ST.shieldStats||!S.shield||!S.shield.mode||S.shield.mode==="off") return null;
@@ -7067,8 +7186,8 @@ function shieldMsg(res,open,app){
   return {title:lines[k%lines.length],sub:(luc?"Lucifer":"Mr. Bay")+" · "+(res>0?`heute schon ${res}× widerstanden`:"leg dein Handy lieber weg"),who:luc?"luc":"bay"};
 }
 /* Dank nach „App schließen“ (wie IslandShield.thanks) */
-function shieldThanks(res){
-  if((res+shDaySeed())%2===0){const b=[`Danke, dass du geblieben bist. Heute schon ${res}× widerstanden. 💛`,"Du bist zurück! Die Insel atmet auf. 💛",`Ich wusste, auf dich ist Verlass. Heute ${res}×. 💛`]; return "Mr. Bay: "+b[res%b.length]}
+function shieldThanks(res,who){
+  if((who||((res+shDaySeed())%2===0?"bay":"luc"))==="bay"){const b=[`Danke, dass du geblieben bist. Heute schon ${res}× widerstanden. 💛`,"Du bist zurück! Die Insel atmet auf. 💛",`Ich wusste, auf dich ist Verlass. Heute ${res}×. 💛`]; return "Mr. Bay: "+b[res%b.length]}
   const l=[`Hm. ${res}× widerstanden. Ich bin fast beeindruckt. Fast.`,"Na gut. Der Hai hat heute frei.",`Okay, du lebst noch. ${res}× widerstanden.`]; return "Lucifer: "+l[res%l.length];
 }
 /* Bild im Schutz: wer spricht, steht auf der Insel (gleich wie ios/App/ShieldConfig/ShieldBay.png und ShieldLuc.png) */
@@ -7104,14 +7223,14 @@ function shieldIntroSheet(){
 }
 async function shieldPreview(){
   let st={resisted:0,opened:0}; try{if(ST.shieldStats) st=(await ST.shieldStats({}))||st}catch(e){}
-  const m=shieldMsg(st.resisted||0,st.opened||0), mins=(S.shield&&S.shield.unlock)||5;
+  const m=shieldMsg(st.resisted||0,st.opened||0), mins=st.next||shNextUnlock((S.shield&&S.shield.unlock)||5,st.opened||0), sea=!!S.boat;
   const d=document.createElement("div"); d.className="shield-prev"; d.setAttribute("role","dialog"); d.setAttribute("aria-modal","true");
   d.innerHTML=`<p class="shield-tag">Vorschau · so erscheint es beim Öffnen von Instagram</p>${shieldIcon(m.who)}<h2>${esc(m.title)}</h2><p>${esc(m.sub)}</p><div class="grow"></div>
-    <button class="btn" data-sh="res">App schließen</button><button class="shield-sec" data-sh="open">Trotzdem öffnen · ${mins} Min.</button>`;
+    <button class="btn" data-sh="res">App schließen</button><button class="shield-sec" data-sh="open">${sea?"Trotzdem öffnen · Boot in Seenot":`Trotzdem öffnen · ${mins} Min.`}</button>`;
   document.body.appendChild(d); d.querySelector("[data-sh=res]").focus();
   d.querySelectorAll("[data-sh]").forEach(b=>b.onclick=()=>{const k=b.dataset.sh; d.remove();
-    if(ST===ST_SIM){shieldSimCount(k)}
-    toast(k==="res"?shieldThanks((st.resisted||0)+1):`Lucifer: Okay, ${mins} Minuten. Ich stell die Uhr.`);
+    if(ST===ST_SIM){shieldSimCount(k); if(k==="open"&&S.boat){S.boat.simSea=(S.boat.simSea||0)+1; save()}}
+    toast(k==="res"?shieldThanks((st.resisted||0)+1,m.who):sea?"Mr. Bay: Seenot! Noch einmal, und der Fang geht über Bord.":`Lucifer: Okay, ${mins} Minuten. Ich stell die Uhr.`);
     if(ST===ST_SIM) shieldRefresh(true).then(()=>{if($("#shieldCard"))settingsSheet()});
   });
 }
@@ -7141,7 +7260,8 @@ function shieldCard(){
       <button type="button" class="iconbtn" data-shdel="${i}" aria-label="Zeitplan ${i+1} löschen">✕</button></div>`).join("")||`<p class="small muted">Noch kein Zeitplan.</p>`}
       ${shWins().length<4?`<div class="row" style="flex-wrap:wrap;gap:6px">${SHIELD_PRESETS.map(([n,a,b],i)=>`<button type="button" class="chip" data-shadd="${i}">+ ${n} ${hhmm(a)}–${b===1440?"24:00":hhmm(b)}</button>`).join("")}</div>`:""}</div>`:""}
     ${mode!=="off"?`<p class="small muted" style="margin-top:10px">„Trotzdem öffnen“ gibt frei für</p>
-    <div class="seg" role="radiogroup" aria-label="Freigabe">${[1,5,15].map(m=>`<button type="button" class="seg-b${(sh.unlock||5)===m?" on":""}" data-shunlock="${m}" aria-pressed="${(sh.unlock||5)===m}">${m} min</button>`).join("")}</div>`:""}
+    <div class="seg" role="radiogroup" aria-label="Freigabe">${[1,5,15].map(m=>`<button type="button" class="seg-b${(sh.unlock||5)===m?" on":""}" data-shunlock="${m}" aria-pressed="${(sh.unlock||5)===m}">${m} min</button>`).join("")}</div>
+    <p class="small muted" id="shShrink">${(sh.unlock||5)>1?`Jedes weitere Mal am Tag wird es kürzer: ${[0,1,2].map(n=>shNextUnlock(sh.unlock||5,n)).filter((v,i,a)=>a.indexOf(v)===i).join(" → ")} Min. `:""}Während der Fokus-Bootsfahrt bleiben die Apps gesperrt. Öffnest du trotzdem, gerät das Boot in Seenot.</p>`:""}
     ${st&&(st.resisted||st.opened)?`<p class="small" style="margin-top:10px">Heute <b style="color:var(--lime)">${st.resisted}× widerstanden</b> · ${st.opened}× trotzdem geöffnet</p>`:""}
     <button class="btn ghost set-b" id="shPrev" style="margin-top:10px;width:100%">Vorschau ansehen</button>`}
   </div>`;

@@ -41,7 +41,7 @@ test("Viele Bewohner: suchen, einklappen, Mensch und Tier antippen", async ({ pa
 
 test("Tier-Umkleide: Look, Halsband und Brille werden gespeichert", async ({ page }) => {
   await newGame(page, "Mia");
-  const id = await page.evaluate(() => { const r = T.S.residents.find(x => x.kind === "tier"); T.nameSheet({ type: "rename", id: r.id }); return r.id; });
+  const id = await page.evaluate(() => { const r = { id: "pet1", name: "Fips", kind: "tier", art: "Hund", status: "da", ret: 0, born: 0, owner: T.S.residents[0].id }; T.S.residents.push(r); T.nameSheet({ type: "rename", id: r.id }); return r.id; });
   await expect(page.locator("#lookEd .uk-rail [data-pane=brille]")).toBeVisible();
   await page.click('#lookEd [data-lookset="2"]');
   await page.click('#lookEd [data-pane="brille"]');
@@ -86,7 +86,7 @@ async function photoFile(page, kind) {
     return c.toDataURL("image/png").split(",")[1]; }, kind);
   return { name: "foto.png", mimeType: "image/png", buffer: Buffer.from(b64, "base64") };
 }
-test("Aussehen aus Foto: Mensch und Tier, mit Rückgängig", async ({ page }) => {
+test("Aussehen aus Foto: Tiere ja, Bewohner behalten ihren Look", async ({ page }) => {
   await page.route("https://cdn.jsdelivr.net/npm/@mediapipe/**", r => r.request().url().endsWith("vision_bundle.mjs")
     ? r.fulfill({ body: FAKE_MP, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" } }) : r.abort());
   await newGame(page, "Mia");
@@ -94,24 +94,11 @@ test("Aussehen aus Foto: Mensch und Tier, mit Rückgängig", async ({ page }) =>
     S.residents.push({ id: "fm", name: "Zora", kind: "mensch", art: "Mensch", status: "da", ret: 0, born: 0, job: "fischer", trait: "ruhig", look: { skin: 5, hair: 0, style: 1, shirt: 8, pat: 0, beard: 0, acc: [] } });
     S.residents.push({ id: "fk", name: "Lucifer", kind: "tier", art: "Katze", status: "da", ret: 0, born: 0, fur: 0 });
     S.pending = []; document.getElementById("modalRoot").innerHTML = ""; T.nameSheet({ type: "rename", id: "fm" }); });
-  // Mensch
-  let [fc] = await Promise.all([page.waitForEvent("filechooser"), page.click("#lookEd [data-photo]")]);
-  await fc.setFiles(await photoFile(page, "mensch"));
-  await expect(page.locator("#lookEd .photo-res")).toContainText("Haarfarbe");
-  await expect(page.locator("#lookEd .photo-res")).toContainText("Kurz");
-  await expect(page.locator("#lookEd .photo-alt button")).toHaveCount(4);
-  // Rückgängig stellt den alten Look wieder her, danach erneut übernehmen und speichern
-  await page.click("#lookEd [data-photo-undo]");
-  await expect(page.locator("#lookEd .photo-res")).toHaveCount(0);
-  [fc] = await Promise.all([page.waitForEvent("filechooser"), page.click("#lookEd [data-photo]")]);
-  await fc.setFiles(await photoFile(page, "mensch"));
-  await expect(page.locator("#lookEd .photo-res")).toBeVisible();
-  await page.click("#nameOk");
-  const look = await page.evaluate(() => T.S.residents.find(x => x.id === "fm").look);
-  expect(look).toMatchObject({ skin: 0, hair: 4, style: 0, shirt: 3, beard: 0 });
+  // Bewohner aus dem Figurenkonzept: kein Foto-Knopf
+  await expect(page.locator("#lookEd [data-photo]")).toHaveCount(0);
   // Tier: dunkle Katze
   await page.evaluate(() => { document.getElementById("modalRoot").innerHTML = ""; T.nameSheet({ type: "rename", id: "fk" }); });
-  [fc] = await Promise.all([page.waitForEvent("filechooser"), page.click("#lookEd [data-photo]")]);
+  const [fc] = await Promise.all([page.waitForEvent("filechooser"), page.click("#lookEd [data-photo]")]);
   await fc.setFiles(await photoFile(page, "tier"));
   await expect(page.locator("#lookEd .photo-res")).toContainText("Fellfarbe");
   await page.click("#nameOk");
@@ -151,20 +138,13 @@ test("Lagerfeuer-Bild im Tab Bewohner: zwei Tiere derselben Art und Meerestiere 
   expect(titles.filter(t => t.includes("(Delfin)")).length).toBe(1);
 });
 
-test("Mützen und Hüte: keine Haare über der Krempe, Augen frei", async ({ page }) => {
+test("Mützen und Hüte: ersetzen die eigene Kopfbedeckung der Figur", async ({ page }) => {
   await newGame(page);
   const res = await page.evaluate(() => {
-    const out = [];
-    for (const a of [4, 5, 11, 12, 13]) for (const st of [2, 4, 9, 16]) {
-      const svg = T.figure({ id: "m" + a + st, name: "M", kind: "mensch", lvFull: true, look: { skin: 1, hair: 2, style: st, shirt: 1, acc: [a], accC: 0 } }, 0, 0);
-      out.push({ a, st, clip: /clip-path="url\(#hatclip/.test(svg) });
-    }
-    // Augen (bei y -16.3 im Kopf) liegen unter der Krempe: Weihnachtsmütze und Bommelmütze enden oberhalb von -17
-    const box = (a) => { const el = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.innerHTML = T.figure({ id: "b" + a, name: "B", kind: "mensch", lvFull: true, look: { skin: 1, hair: 2, style: 10, shirt: 1, acc: [a], accC: 0 } }, 0, 0); document.body.appendChild(el);
-      const rect = [...el.querySelectorAll("rect")].find(r => r.getAttribute("fill") === "#F3F1EA" && +r.getAttribute("width") > 11); const y = rect ? +rect.getAttribute("y") + +rect.getAttribute("height") : null; el.remove(); return y; };
-    return { out, santa: box(12), bommel: box(4) };
+    const f = acc => T.figure({ id: "b", name: "Bolle", ch: "Bolle", kind: "mensch", lvFull: true, look: { acc, accC: 0 } }, 0, 0);
+    return { own: f([]).includes("#E8C66A"), hat: [4, 5, 11, 12, 13].map(a => f([a]).includes("#E8C66A")), glasses: f([2]).includes("#E8C66A") };
   });
-  expect(res.out.filter(x => !x.clip)).toEqual([]);
-  expect(res.santa).toBeLessThanOrEqual(-17.4);
-  expect(res.bommel).toBeLessThanOrEqual(-17.4);
+  expect(res.own).toBe(true);           // Bolle trägt seinen Strohhut
+  expect(res.hat).toEqual([false, false, false, false, false]);
+  expect(res.glasses).toBe(true);       // Brille ist keine Kopfbedeckung, der Hut bleibt
 });

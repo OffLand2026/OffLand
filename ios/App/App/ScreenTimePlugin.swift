@@ -199,6 +199,7 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
         IslandShield.scheduleEvening(mode == "evening")
         IslandShield.scheduleWindows(mode == "plan")
         DeviceActivityCenter().stopMonitoring([IslandShield.relock])
+        IslandShield.endUnlock()   // Einstellung geändert: eine laufende Freigabe endet, der Schutz gilt sofort
         IslandShield.refresh()
         if mode != "off" {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -206,10 +207,12 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["mode": mode, "active": IslandShield.shouldShield()])
     }
 
-    /// Fokus-Bootsfahrt läuft oder ist vorbei (für den Modus "focus")
+    /// Fokus-Bootsfahrt: Apps sperren bis zum Ende der Fahrt (until in Millisekunden), danach wieder normaler Modus
     @objc func shieldFocus(_ call: CAPPluginCall) {
-        defaults?.set(call.getBool("on") ?? false, forKey: "shieldFocusOn")
-        IslandShield.refresh()
+        if call.getBool("on") ?? false {
+            let until = (call.getDouble("until") ?? (Date().timeIntervalSince1970 + 3600) * 1000) / 1000
+            IslandShield.startBoat(until: until)
+        } else { IslandShield.endBoat() }
         call.resolve(["active": IslandShield.shouldShield()])
     }
 
@@ -228,7 +231,9 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
             "mode": IslandShield.mode,
             "unlock": IslandShield.unlockMinutes,
             "count": IslandShield.count(of: IslandShield.selection()),
-            "active": IslandShield.shouldShield()
+            "active": IslandShield.shouldShield(),
+            "next": IslandShield.nextUnlock,
+            "boatBreaks": IslandShield.boatBreaks
         ])
     }
 
