@@ -84,8 +84,25 @@ enum IslandShield {
         store.shield.webDomains = nil
         store.shield.webDomainCategories = nil
     }
-    /// Schutz an oder aus, je nach Modus und Uhrzeit
-    static func refresh(_ date: Date = Date()) { if shouldShield(date) { apply() } else { clear() } }
+    /// Schutz an oder aus, je nach Modus und Uhrzeit. Während einer Freigabe („Trotzdem öffnen“) bleibt er aus.
+    static func refresh(_ date: Date = Date()) { if shouldShield(date) && !unlocked(date) { apply() } else { clear() } }
+
+    // MARK: Freigabe nach „Trotzdem öffnen“
+    // iOS meldet den Zähler für die freigegebenen Minuten manchmal sofort nach dem Start (bekannter DeviceActivity-Fehler).
+    // Darum merken wir uns, seit wann und bis wann freigegeben ist, und schalten in dieser Zeit nichts wieder ein.
+    static var unlockAt: Date? { (defaults?.object(forKey: "shieldUnlockAt") as? Double).map { Date(timeIntervalSince1970: $0) } }
+    static func unlocked(_ date: Date = Date()) -> Bool {
+        guard let u = defaults?.object(forKey: "shieldUnlockUntil") as? Double else { return false }
+        return date.timeIntervalSince1970 < u
+    }
+    /// Die freigegebenen Minuten sind wirklich um (nicht die verfrühte Meldung): Freigabe beenden
+    static func relockIfDue(_ date: Date = Date()) -> Bool {
+        if let at = unlockAt, date.timeIntervalSince(at) < Double(unlockMinutes) * 60 - 20 { return false }
+        endUnlock(); return true
+    }
+    static func endUnlock() {
+        defaults?.removeObject(forKey: "shieldUnlockAt"); defaults?.removeObject(forKey: "shieldUnlockUntil")
+    }
 
     /// Abendmodus: Apple startet und beendet ihn über einen täglichen Zeitplan (Monitor-Erweiterung)
     static func scheduleEvening(_ on: Bool) {
@@ -105,6 +122,8 @@ enum IslandShield {
         guard let s = selection() else { return }
         let now = Date(), cal = Calendar.current
         let end = now.addingTimeInterval(Double(max(15, unlockMinutes + 1)) * 60)
+        defaults?.set(now.timeIntervalSince1970, forKey: "shieldUnlockAt")
+        defaults?.set(end.timeIntervalSince1970, forKey: "shieldUnlockUntil")
         let parts: Set<Calendar.Component> = [.hour, .minute, .second]
         let schedule = DeviceActivitySchedule(intervalStart: cal.dateComponents(parts, from: now),
                                               intervalEnd: cal.dateComponents(parts, from: end), repeats: false)
@@ -113,7 +132,9 @@ enum IslandShield {
         let c = DeviceActivityCenter()
         c.stopMonitoring([relock])
         do { try c.startMonitoring(relock, during: schedule, events: [DeviceActivityEvent.Name("relock"): event]) }
-        catch { apply() }   // ohne Zeitplan (z. B. kurz vor Mitternacht) lieber gleich wieder schützen
+        catch {   // ohne Zeitplan (z. B. kurz vor Mitternacht): Freigabe nur bis zum Ende der Minuten, dann beim nächsten refresh wieder schützen
+            defaults?.set(now.addingTimeInterval(Double(unlockMinutes) * 60).timeIntervalSince1970, forKey: "shieldUnlockUntil")
+        }
     }
 
     // MARK: Zähler pro Tag
@@ -202,6 +223,7 @@ enum IslandShield {
         let seed = tries + daySeed, luc = seed % 2 == 1, k = seed / 2
         let lines = luc ? lucLines(en, a) : bayLines(en, n)
         let who = luc ? pet : "Mr. Bay"
+        defaults?.set(luc ? "luc" : "bay", forKey: "shieldWho")   // die Dank-Mitteilung kommt vom selben Sprecher
         let tail = res > 0 ? (en ? "resisted \(res)× today" : "heute schon \(res)× widerstanden")
                            : (en ? "better put your phone down" : "leg dein Handy lieber weg")
         return (lines[k % lines.count], "\(who) · \(tail)", luc)
@@ -210,7 +232,7 @@ enum IslandShield {
     /// Mitteilung nach „App schließen“: Mr. Bay dankt gerührt, Lucifer ist fast beeindruckt
     static func thanks(_ res: Int) -> (title: String, body: String) {
         let en = english, pet = info().pet ?? "Lucifer"
-        if (res + daySeed) % 2 == 0 {
+        if (defaults?.string(forKey: "shieldWho") ?? "bay") == "bay" {
             let b = en ? ["Thank you for staying. \(res)× resisted today. 💛", "You came back! The island can breathe again. 💛", "I knew I could count on you. \(res)× today. 💛"]
                        : ["Danke, dass du geblieben bist. Heute schon \(res)× widerstanden. 💛", "Du bist zurück! Die Insel atmet auf. 💛", "Ich wusste, auf dich ist Verlass. Heute \(res)×. 💛"]
             return ("Mr. Bay", b[res % b.count])

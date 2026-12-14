@@ -22,6 +22,7 @@ class MonitorExtension: DeviceActivityMonitor {
             // Abendfenster vorbei: Schutz aus, außer ein anderer Modus verlangt ihn
             if IslandShield.mode == "evening" { IslandShield.clear() } else { IslandShield.refresh() }
         } else if activity == IslandShield.relock {
+            IslandShield.endUnlock()   // Zeitplan der Freigabe ist um: spätestens jetzt wieder schützen
             IslandShield.refresh()
         } else if IslandShield.isWindow(activity) {
             // Zeitfenster vorbei: Schutz aus, außer ein anderes Fenster läuft gerade
@@ -32,7 +33,9 @@ class MonitorExtension: DeviceActivityMonitor {
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
         super.eventDidReachThreshold(event, activity: activity)
         if activity == IslandShield.relock {
-            // Die freigegebenen Minuten sind aufgebraucht: Insel wieder in die Tür stellen
+            // Die freigegebenen Minuten sind aufgebraucht: Insel wieder in die Tür stellen.
+            // Kommt die Meldung verfrüht (iOS-Fehler direkt nach dem Start), ignorieren; das Ende des Zeitplans schützt spätestens wieder.
+            guard IslandShield.relockIfDue() else { return }
             IslandShield.refresh()
             DeviceActivityCenter().stopMonitoring([IslandShield.relock])
             return

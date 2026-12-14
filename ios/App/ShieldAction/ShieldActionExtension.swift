@@ -22,7 +22,7 @@ class ShieldActionExtension: ShieldActionDelegate {
             thank(n)
             done(.close)
         case .secondaryButtonPressed:
-            IslandShield.count("open")
+            if !IslandShield.unlocked() { IslandShield.count("open") }   // mehrfaches Tippen zählt nur einmal
             IslandShield.unlockForAWhile()
             done(.defer)
         @unknown default:
@@ -32,6 +32,10 @@ class ShieldActionExtension: ShieldActionDelegate {
 
     /// Mitteilung: ein Tipp darauf öffnet OffLand
     private func thank(_ n: Int) {
+        // höchstens eine Dank-Mitteilung pro Minute (nie mehrere hintereinander)
+        let d = IslandShield.defaults, now = Date().timeIntervalSince1970
+        if let last = d?.object(forKey: "shieldThankAt") as? Double, now - last < 60 { return }
+        d?.set(now, forKey: "shieldThankAt")
         let c = UNMutableNotificationContent()
         let m = IslandShield.thanks(n)
         c.title = m.title

@@ -199,6 +199,7 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
         IslandShield.scheduleEvening(mode == "evening")
         IslandShield.scheduleWindows(mode == "plan")
         DeviceActivityCenter().stopMonitoring([IslandShield.relock])
+        IslandShield.endUnlock()   // Einstellung geändert: eine laufende Freigabe endet, der Schutz gilt sofort
         IslandShield.refresh()
         if mode != "off" {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }

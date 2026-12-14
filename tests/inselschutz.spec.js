@@ -79,3 +79,23 @@ test("Insel-Schutz: Lucifer und Mr. Bay wechseln sich ab, der Dank kommt von ein
   }
   for (const t of r.thanks) expect(t).toMatch(/^(Mr\. Bay|Lucifer): /);
 });
+
+test("Insel-Schutz: Dank kommt vom selben Sprecher wie der Schutz", async ({ page }) => {
+  await newGame(page, "Mia");
+  const r = await page.evaluate(() => [1, 2, 3].flatMap(n => [T.shieldThanks(n, "luc"), T.shieldThanks(n, "bay")]));
+  for (let i = 0; i < r.length; i += 2) { expect(r[i]).toMatch(/^Lucifer: /); expect(r[i + 1]).toMatch(/^Mr\. Bay: /); }
+});
+
+// iPhone-Code (läuft hier nicht): Freigabe nach „Trotzdem öffnen“ gegen die verfrühte iOS-Meldung abgesichert
+test("Insel-Schutz (iPhone-Code): Freigabe hält, Dank höchstens einmal pro Minute und vom selben Sprecher", () => {
+  const fs = require("fs");
+  const shared = fs.readFileSync("ios/App/Shared/IslandShield.swift", "utf8");
+  const monitor = fs.readFileSync("ios/App/ScreenTimeMonitor/MonitorExtension.swift", "utf8");
+  const action = fs.readFileSync("ios/App/ShieldAction/ShieldActionExtension.swift", "utf8");
+  expect(shared).toMatch(/shouldShield\(date\) && !unlocked\(date\)/);              // während der Freigabe nicht wieder schützen
+  expect(shared).toContain('forKey: "shieldUnlockUntil"');
+  expect(monitor).toMatch(/guard IslandShield\.relockIfDue\(\) else \{ return \}/);  // verfrühte Meldung ignorieren
+  expect(action).toMatch(/now - last < 60/);                                        // Dank höchstens einmal pro Minute
+  expect(shared).toContain('forKey: "shieldWho"');                                  // Sprecher merken …
+  expect(shared).toMatch(/string\(forKey: "shieldWho"\)/);                          // … und für den Dank nutzen
+});

@@ -3405,7 +3405,7 @@ function whisperSheet(){
   sheet(`<p class="label">Inselgeflüster</p><h2>Was heute erzählt wird</h2><div class="whisper" style="display:flex;flex-direction:column;gap:10px">${whisperRow(null,lucLine())}${whispers().map(w=>whisperRow(w.r,w.t)).join("")}</div><button class="btn" data-ok>Schließen</button>`);
 }
 /* Entwicklermodus: 7-mal auf die Versionszeile in den Einstellungen tippen (lokal immer an) */
-const APP_VERSION="1.94";
+const APP_VERSION="1.95";
 // Entwicklermodus: per Schalter (7× auf „Version“) oder lokal im Browser. Die iPhone-App läuft auch unter
 // „localhost“ (capacitor://localhost), dort zählt nur der Schalter, sonst sähen alle den Entwickler-Bereich.
 function devMode(){try{const C=window.Capacitor, app=!!(C&&C.isNativePlatform&&C.isNativePlatform());
@@ -7067,8 +7067,8 @@ function shieldMsg(res,open,app){
   return {title:lines[k%lines.length],sub:(luc?"Lucifer":"Mr. Bay")+" · "+(res>0?`heute schon ${res}× widerstanden`:"leg dein Handy lieber weg"),who:luc?"luc":"bay"};
 }
 /* Dank nach „App schließen“ (wie IslandShield.thanks) */
-function shieldThanks(res){
-  if((res+shDaySeed())%2===0){const b=[`Danke, dass du geblieben bist. Heute schon ${res}× widerstanden. 💛`,"Du bist zurück! Die Insel atmet auf. 💛",`Ich wusste, auf dich ist Verlass. Heute ${res}×. 💛`]; return "Mr. Bay: "+b[res%b.length]}
+function shieldThanks(res,who){
+  if((who||((res+shDaySeed())%2===0?"bay":"luc"))==="bay"){const b=[`Danke, dass du geblieben bist. Heute schon ${res}× widerstanden. 💛`,"Du bist zurück! Die Insel atmet auf. 💛",`Ich wusste, auf dich ist Verlass. Heute ${res}×. 💛`]; return "Mr. Bay: "+b[res%b.length]}
   const l=[`Hm. ${res}× widerstanden. Ich bin fast beeindruckt. Fast.`,"Na gut. Der Hai hat heute frei.",`Okay, du lebst noch. ${res}× widerstanden.`]; return "Lucifer: "+l[res%l.length];
 }
 /* Bild im Schutz: wer spricht, steht auf der Insel (gleich wie ios/App/ShieldConfig/ShieldBay.png und ShieldLuc.png) */
@@ -7111,7 +7111,7 @@ async function shieldPreview(){
   document.body.appendChild(d); d.querySelector("[data-sh=res]").focus();
   d.querySelectorAll("[data-sh]").forEach(b=>b.onclick=()=>{const k=b.dataset.sh; d.remove();
     if(ST===ST_SIM){shieldSimCount(k)}
-    toast(k==="res"?shieldThanks((st.resisted||0)+1):`Lucifer: Okay, ${mins} Minuten. Ich stell die Uhr.`);
+    toast(k==="res"?shieldThanks((st.resisted||0)+1,m.who):`Lucifer: Okay, ${mins} Minuten. Ich stell die Uhr.`);
     if(ST===ST_SIM) shieldRefresh(true).then(()=>{if($("#shieldCard"))settingsSheet()});
   });
 }
